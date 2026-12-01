@@ -833,7 +833,15 @@ function BranchOpsDashboard() {
   const franchiseOwner = isFranchiseBranchOwner(user)
   const hqView = isHqRole(user?.role) || isOperationsManagerRole(user?.role)
   // HQ aggregates every clinic when All Branches is selected (default after HQ login).
-  const scopeBranchId = forcedBranchId ?? (selectedBranchId === 'all' ? undefined : selectedBranchId)
+  const [recoveredBranchId, setRecoveredBranchId] = useState<string | null>(null)
+  useEffect(() => {
+    setRecoveredBranchId(null)
+  }, [user?.id])
+  // recoveredBranchId: desktop cache asked for a Lipa id this login does not own.
+  const scopeBranchId =
+    recoveredBranchId ?? forcedBranchId ?? (selectedBranchId === 'all' ? undefined : selectedBranchId)
+  const scopeBranchName =
+    (scopeBranchId && branches.find((b) => b.id === scopeBranchId)?.name) || user?.branchName || ''
 
   const initialRange = defaultDashboardRange()
   const [rangeFrom, setRangeFrom] = useState(initialRange.from)
@@ -930,6 +938,7 @@ function BranchOpsDashboard() {
       setOrgSales(null)
       void fetchBranchDashboardSalesSummary({
         branchId: scopeBranchId,
+        branchName: scopeBranchName,
         from: rangeFrom,
         to: rangeTo,
         today,
@@ -938,6 +947,9 @@ function BranchOpsDashboard() {
         if (result.status === 'ok') {
           setRpcSummary(result.data)
           setSalesRpcError(null)
+          if (result.data.branchId && result.data.branchId !== scopeBranchId) {
+            setRecoveredBranchId(result.data.branchId)
+          }
         } else if (result.status === 'error') {
           setRpcSummary(null)
           setSalesRpcError(result.message || 'Could not load sales from server')
@@ -964,7 +976,7 @@ function BranchOpsDashboard() {
     return () => {
       cancelled = true
     }
-  }, [scopeBranchId, rangeFrom, rangeTo, salesRpcTick])
+  }, [scopeBranchId, scopeBranchName, rangeFrom, rangeTo, salesRpcTick])
 
   // Re-fetch server totals when tab gains focus or a sale is recorded on this PC.
   useEffect(() => {

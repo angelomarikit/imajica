@@ -164,7 +164,7 @@ async function resolveSupabaseSessionUser(authUser: SupabaseUser): Promise<AuthS
 
   const [{ data: roleRows, error: roleError }, { data: profile }] = await Promise.all([
     supabase.from('user_roles').select('role_id, branch_id').eq('user_id', authUser.id),
-    supabase.from('profiles').select('full_name, email').eq('id', authUser.id).maybeSingle(),
+    supabase.from('profiles').select('full_name, email, preferred_branch_id').eq('id', authUser.id).maybeSingle(),
   ])
 
   if (roleError) {
@@ -252,16 +252,26 @@ async function resolveSupabaseSessionUser(authUser: SupabaseUser): Promise<AuthS
   }
 
   const email = profile?.email || authUser.email || ''
+  const clinicRole =
+    role === 'BRANCH_ADMIN' ||
+    role === 'STAFF' ||
+    role === 'RECEPTIONIST' ||
+    role === 'AESTHETICIAN' ||
+    role === 'NURSE' ||
+    role === 'DOCTOR' ||
+    role === 'BRANCH_MARKETING'
+  // Role row had no clinic. Prefer the profile's saved clinic before the email shortcut.
+  if (!branchId && clinicRole && profile?.preferred_branch_id) {
+    const preferred = String(profile.preferred_branch_id)
+    if (preferred && preferred !== hqSentinel) {
+      branchId = preferred
+      const metaFromPreferred = branchMeta(preferred)
+      branchType = metaFromPreferred.branchType ?? branchType
+      branchName = metaFromPreferred.branchName ?? branchName
+    }
+  }
   // Clinic shortcut accounts (lipa@ / cainta@ / …) with missing user_roles.branch_id
-  if (
-    !branchId &&
-    (role === 'BRANCH_ADMIN' ||
-      role === 'STAFF' ||
-      role === 'RECEPTIONIST' ||
-      role === 'AESTHETICIAN' ||
-      role === 'NURSE' ||
-      role === 'DOCTOR')
-  ) {
+  if (!branchId && clinicRole && role !== 'BRANCH_MARKETING') {
     const fromEmail = clinicBranchFromShortcutEmail(email)
     if (fromEmail) {
       const metaFromEmail = branchMeta(fromEmail)

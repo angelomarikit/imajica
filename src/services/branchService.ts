@@ -121,6 +121,45 @@ const DIRECTORY_SEED: Branch[] = [
 
 type Stored = Branch & { deleted?: boolean }
 
+/** Seeded clinic ids. A desktop localStorage cache must not hide or duplicate these. */
+const SEEDED_CLINIC_IDS = new Set([
+  '22222222-2222-2222-2222-222222222201',
+  '22222222-2222-2222-2222-222222222202',
+  '22222222-2222-2222-2222-222222222203',
+  '22222222-2222-2222-2222-222222222204',
+  '22222222-2222-2222-2222-222222222205',
+  '22222222-2222-2222-2222-222222222206',
+])
+
+const CANONICAL_CLINIC_BY_NAME: Record<string, string> = {
+  sanmateo: '22222222-2222-2222-2222-222222222201',
+  sanmateorizal: '22222222-2222-2222-2222-222222222201',
+  cainta: '22222222-2222-2222-2222-222222222202',
+  caintarizal: '22222222-2222-2222-2222-222222222202',
+  pasig: '22222222-2222-2222-2222-222222222203',
+  pasigcity: '22222222-2222-2222-2222-222222222203',
+  lipa: '22222222-2222-2222-2222-222222222204',
+  lipabatangas: '22222222-2222-2222-2222-222222222204',
+  dasma: '22222222-2222-2222-2222-222222222205',
+  dasmarinas: '22222222-2222-2222-2222-222222222205',
+  dasmarinascavite: '22222222-2222-2222-2222-222222222205',
+  bacoor: '22222222-2222-2222-2222-222222222206',
+  bacoorcavite: '22222222-2222-2222-2222-222222222206',
+}
+
+export function clinicNameKey(name: string | null | undefined): string {
+  return (name || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '')
+}
+
+export function canonicalClinicIdForName(name: string | null | undefined): string | null {
+  const key = clinicNameKey(name)
+  return key ? CANONICAL_CLINIC_BY_NAME[key] ?? null : null
+}
+
 function emit() {
   window.dispatchEvent(new Event(CHANGE))
 }
@@ -145,8 +184,31 @@ export function getBranches(): Branch[] {
   const byId = new Map<string, Branch>()
   for (const b of DIRECTORY_SEED) byId.set(b.id, b)
   for (const b of readStored()) {
-    if (b.deleted) byId.delete(b.id)
-    else byId.set(b.id, b)
+    const namedCanonical = canonicalClinicIdForName(b.name)
+    // A clinic PC's saved directory was adding a second "Lipa, Batangas"
+    // (or Cainta, Pasig, …) under a different id. The dashboard then asked
+    // for that id and the server answered "not allowed for this branch".
+    if (namedCanonical && namedCanonical !== b.id) continue
+    if (b.deleted) {
+      if (SEEDED_CLINIC_IDS.has(b.id)) continue
+      byId.delete(b.id)
+      continue
+    }
+    if (SEEDED_CLINIC_IDS.has(b.id)) {
+      const seed = byId.get(b.id)
+      if (seed) {
+        byId.set(b.id, {
+          ...seed,
+          ...b,
+          id: seed.id,
+          code: seed.code,
+          name: seed.name,
+          branchType: seed.branchType,
+        })
+      }
+      continue
+    }
+    byId.set(b.id, b)
   }
   return [...byId.values()].sort((a, b) => a.code.localeCompare(b.code))
 }

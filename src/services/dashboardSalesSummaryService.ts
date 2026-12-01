@@ -1,6 +1,8 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 import { BRANCH_IDS } from '@/constants/teamAccountsSeed'
 import { cashBusinessDayBounds } from '@/services/cashDrawerService'
+import { clinicNameKey } from '@/services/branchService'
+import { requireSupabaseSession } from '@/utils/supabaseSession'
 
 export type BranchDashboardSalesSummary = {
   ok: boolean
@@ -93,7 +95,40 @@ export type DashboardRpcResult<T> =
  * Server-side dashboard totals for one clinic.
  * No localStorage fallback — caller must surface errors.
  */
-export async function fetchBranchDashboardSalesSummary(input: {
+const HQ_SENTINEL = '00000000-0000-0000-0000-000000000001'
+
+function namesMatch(a: string, b: string) {
+  const left = clinicNameKey(a)
+  const right = clinicNameKey(b)
+  if (!left || !right) return false
+  return left === right || left.includes(right) || right.includes(left)
+}
+
+/** Branch ids this signed-in user is actually assigned to (role row or profile). */
+async function ownedClinicBranches(): Promise<{ id: string; name: string }[]> {
+  if (!supabase) return []
+  const { data: userData } = await supabase.auth.getUser()
+  const uid = userData.user?.id
+  if (!uid) return []
+  const [{ data: roles }, { data: profile }] = await Promise.all([
+    supabase.from('user_roles').select('branch_id').eq('user_id', uid),
+    supabase.from('profiles').select('preferred_branch_id').eq('id', uid).maybeSingle(),
+  ])
+  const ids = [
+    ...new Set(
+      [
+        ...(roles ?? []).map((r) => (r.branch_id ? String(r.branch_id) : '')),
+        profile?.preferred_branch_id ? String(profile.preferred_branch_id) : '',
+      ].filter((id) => id && id !== HQ_SENTINEL && id !== '22222222-2222-2222-2222-222222222207'),
+    ),
+  ]
+  if (!ids.length) return []
+  const { data: branches } = await supabase.from('branches').select('id, name').in('id', ids)
+  const names = new Map((branches ?? []).map((b) => [String(b.id), String(b.name ?? '')]))
+  return ids.map((id) => ({ id, name: names.get(id) ?? '' }))
+}
+
+async function callBranchDashboardSalesSummary(input: {
   branchId: string
   from: string
   to: string
@@ -136,6 +171,42 @@ export async function fetchBranchDashboardSalesSummary(input: {
     }
   }
   return { status: 'ok', data: mapped }
+}
+
+export async function fetchBranchDashboardSalesSummary(input: {
+  branchId: string
+  branchName?: string
+  from: string
+  to: string
+  today?: string
+}): Promise<DashboardRpcResult<BranchDashboardSalesSummary>> {
+  try {
+    await requireSupabaseSession()
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Session expired. Sign in again, then retry.'
+    return { status: 'error', message }
+  }
+
+  const first = await callBranchDashboardSalesSummary(input)
+  if (first.status !== 'error' || !/not allowed|session expired/i.test(first.message)) {
+    return first
+  }
+
+  // Desktop sessions were asking for a cached Lipa/Cainta/… id the role row
+  // does not contain. Retry once with the branch this login actually owns.
+  const owned = await ownedClinicBranches()
+  const wanted = input.branchName || ''
+  const sameName = wanted ? owned.filter((b) => namesMatch(b.name, wanted)) : []
+  const candidates = [
+    ...sameName.map((b) => b.id),
+    ...(owned.length === 1 ? [owned[0]!.id] : []),
+  ].filter((id) => id && id !== input.branchId)
+
+  for (const branchId of [...new Set(candidates)]) {
+    const retry = await callBranchDashboardSalesSummary({ ...input, branchId })
+    if (retry.status === 'ok') return retry
+  }
+  return first
 }
 
 /**
