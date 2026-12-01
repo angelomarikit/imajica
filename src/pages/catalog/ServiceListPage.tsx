@@ -56,7 +56,7 @@ export function ServiceListPage() {
 
   const ownMenuOnly = branchUsesOwnServiceMenu(branchFilter)
 
-  // Bacoor: sealed franchise menu. Other clinics: HQ can filter; other franchises browse full catalog to toggle live.
+  // Franchise owners see the shared menu so they can turn a service on or off at their clinic.
   const services = useMemo(() => {
     void catalogTick
     if (ownMenuOnly) return getServicesForBranch(branchFilter)

@@ -201,6 +201,48 @@ function roundMoney(n: unknown) {
   return Math.round((Number(n) || 0) * 100) / 100
 }
 
+function catalogNameKey(name: string) {
+  return name.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function isSharedCatalogRow(row: { availableGlobally?: boolean; branchId?: string }) {
+  return Boolean(row.availableGlobally) || !row.branchId
+}
+
+/**
+ * Bacoor used to store a private copy next to the shared clinic menu.
+ * Keep the shared row (the one every other clinic uses) and drop the twin.
+ * A name that exists only at one clinic stays on that clinic.
+ */
+function dedupeCatalogByName<
+  T extends { id: string; name: string; availableGlobally?: boolean; branchId?: string },
+>(rows: T[]): T[] {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const key = catalogNameKey(row.name)
+    if (!key) continue
+    const list = groups.get(key)
+    if (list) list.push(row)
+    else groups.set(key, [row])
+  }
+  const out: T[] = []
+  for (const list of groups.values()) {
+    const shared = list.filter((row) => isSharedCatalogRow(row))
+    if (shared.length) {
+      out.push(shared.find((row) => row.id.startsWith('a2026000-')) ?? shared[0]!)
+      continue
+    }
+    const seenBranch = new Set<string>()
+    for (const row of list) {
+      const branch = row.branchId || row.id
+      if (seenBranch.has(branch)) continue
+      seenBranch.add(branch)
+      out.push(row)
+    }
+  }
+  return out
+}
+
 /**
  * Load active treatments + packages from Supabase for booking/catalog.
  * When loaded, getServices / getPackagesCatalog use DB prices (not localStorage overrides).
@@ -316,7 +358,7 @@ export async function preloadCatalogFromSupabase(): Promise<void> {
 
 export function getServices(): Treatment[] {
   if (isSupabaseConfigured && remoteServices) {
-    return remoteServices.map((s) => ({ ...s }))
+    return dedupeCatalogByName(remoteServices.map((s) => ({ ...s })))
   }
   const byId = new Map<string, Treatment>()
   for (const s of builtInServices()) byId.set(s.id, s)
@@ -325,7 +367,7 @@ export function getServices(): Treatment[] {
     byId.set(s.id, s)
   }
   // Offline fallback only — when remote loaded, DB price is authority.
-  return [...byId.values()].map((s) => applyPriceOverride('service', s))
+  return dedupeCatalogByName([...byId.values()].map((s) => applyPriceOverride('service', s)))
 }
 
 export function getServiceById(id: string): Treatment | undefined {
@@ -382,7 +424,7 @@ function builtInPackages(): Package[] {
 
 export function getPackagesCatalog(): Package[] {
   if (isSupabaseConfigured && remotePackages) {
-    return remotePackages.map((p) => ({ ...p }))
+    return dedupeCatalogByName(remotePackages.map((p) => ({ ...p })))
   }
   const byId = new Map<string, Package>()
   for (const p of builtInPackages()) byId.set(p.id, p)
@@ -390,7 +432,7 @@ export function getPackagesCatalog(): Package[] {
     if (readDeletedPackageIds().has(p.id)) continue
     byId.set(p.id, p)
   }
-  return [...byId.values()].map((p) => applyPriceOverride('package', p))
+  return dedupeCatalogByName([...byId.values()].map((p) => applyPriceOverride('package', p)))
 }
 
 export function getPackageById(id: string): Package | undefined {
@@ -695,7 +737,47 @@ function newLocalOrUuidId(prefix: string) {
   return `${prefix}-${Date.now()}`
 }
 
+async function assertUniqueServiceName(input: ServiceInput, exceptId?: string) {
+  if (!remoteServices) await preloadCatalogFromSupabase()
+  const key = catalogNameKey(input.name)
+  const clash = getServices().find((service) => {
+    if (exceptId && service.id === exceptId) return false
+    if (service.status === 'inactive') return false
+    if (catalogNameKey(service.name) !== key) return false
+    if (input.availableGlobally || isSharedCatalogRow(service)) return true
+    return input.availableBranchIds.some((id) => isServiceLiveAtBranch(service, id))
+  })
+  if (clash) {
+    throw new Error(
+      `${input.name.trim()} is already on the clinic menu. Edit that service instead of adding it again.`,
+    )
+  }
+}
+
+async function assertUniquePackageName(
+  name: string,
+  branchId: string | undefined,
+  globally: boolean,
+  exceptId?: string,
+) {
+  if (!remotePackages) await preloadCatalogFromSupabase()
+  const key = catalogNameKey(name)
+  const clash = getPackagesCatalog().find((pkg) => {
+    if (exceptId && pkg.id === exceptId) return false
+    if (pkg.status === 'inactive') return false
+    if (catalogNameKey(pkg.name) !== key) return false
+    if (globally || isSharedCatalogRow(pkg)) return true
+    return Boolean(branchId) && isPackageLiveAtBranch(pkg, branchId!)
+  })
+  if (clash) {
+    throw new Error(
+      `${name.trim()} is already on the clinic menu. Edit that package instead of adding it again.`,
+    )
+  }
+}
+
 export async function createService(input: ServiceInput): Promise<Treatment> {
+  await assertUniqueServiceName(input)
   const primary = primaryBranchFields(input)
   const draft: Treatment = {
     id: newLocalOrUuidId('svc'),
@@ -722,6 +804,7 @@ export async function saveServiceFromForm(
 ): Promise<Treatment> {
   const primary = primaryBranchFields(input)
   if (!id) return createService(input)
+  await assertUniqueServiceName(input, id)
 
   const existing = getServiceById(id)
   if (!existing) return createService(input)
@@ -905,6 +988,7 @@ export type PackageInput = {
 
 export async function createPackage(input: PackageInput): Promise<Package> {
   const globally = !input.branchId || input.branchName === 'All Branches'
+  await assertUniquePackageName(input.name, globally ? undefined : input.branchId, globally)
   const draft: Package = {
     id: newLocalOrUuidId('pkg'),
     name: input.name.trim(),
@@ -926,6 +1010,12 @@ export async function createPackage(input: PackageInput): Promise<Package> {
 }
 
 export async function updatePackage(pkg: Package): Promise<Package> {
+  await assertUniquePackageName(
+    pkg.name,
+    pkg.availableGlobally ? undefined : pkg.branchId,
+    Boolean(pkg.availableGlobally),
+    pkg.id,
+  )
   return persistPackageToSupabase(pkg)
 }
 

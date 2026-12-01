@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
@@ -225,6 +225,7 @@ export function BookingCheckoutModal({
   const [isDoctorsProcedure, setIsDoctorsProcedure] = useState(false)
   const [doctorName, setDoctorName] = useState('')
   const [saving, setSaving] = useState(false)
+  const placeOrderLock = useRef(false)
 
   const isSplitPayment = paymentType === 'Split Payment'
   const doctorFeeRate = isDoctorsProcedure ? doctorFeeRateForName(doctorName) : DOCTOR_FEE_RATE
@@ -298,7 +299,9 @@ export function BookingCheckoutModal({
 
   async function handlePlaceOrder(e: FormEvent) {
     e.preventDefault()
-    if (saving) return
+    if (placeOrderLock.current || saving) return
+    placeOrderLock.current = true
+    try {
     if (!paymentMethod) {
       toast.error('Select a payment method')
       return
@@ -590,6 +593,9 @@ export function BookingCheckoutModal({
       toast.error(mapBookingAuthError(raw))
     } finally {
       setSaving(false)
+    }
+    } finally {
+      placeOrderLock.current = false
     }
   }
 
