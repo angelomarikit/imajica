@@ -1,6 +1,6 @@
 /** Shared incentive rates shown on payslips (must stay transparent & consistent). */
 
-/** Staff take-home on tagged checkout sales */
+/** Staff take-home: 0.5% on tagged paid sales (services, packages, and products). */
 export const STAFF_SALES_COMMISSION_RATE = 0.005
 
 /** Clinic manager (per clinic) and Operations Manager (org-wide) — 1% of paid sales */

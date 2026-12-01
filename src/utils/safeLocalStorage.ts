@@ -207,12 +207,33 @@ export function safeLocalRemoveItem(key: string): void {
   }
 }
 
+const memoryAuthFallback = new Map<string, string>()
+
+function localStorageUsable(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage != null
+  } catch {
+    return false
+  }
+}
+
 /** Storage adapter for @supabase/supabase-js — protects auth tokens under quota pressure. */
 export function createSupabaseAuthStorage(): {
   getItem: (key: string) => string | null
   setItem: (key: string, value: string) => void
   removeItem: (key: string) => void
 } {
+  if (!localStorageUsable()) {
+    return {
+      getItem: (key) => memoryAuthFallback.get(key) ?? null,
+      setItem: (key, value) => {
+        memoryAuthFallback.set(key, value)
+      },
+      removeItem: (key) => {
+        memoryAuthFallback.delete(key)
+      },
+    }
+  }
   return {
     getItem: (key) => safeLocalGetItem(key),
     setItem: (key, value) => {

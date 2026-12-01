@@ -11,6 +11,7 @@ import {
 import {
   clinicRecognizedAmount,
   getBookingRows,
+  getSalesForBooking,
   type TodayBookingRow,
 } from '@/services/salesService'
 import { getDirectoryStaff, matchesStaffBranch } from '@/services/staffDirectoryService'
@@ -147,6 +148,28 @@ export function bookingMatchesStaffNames(row: TodayBookingRow, matchNames: strin
   return matchNames.some((name) => staffNamesMatch(name, row.staffName))
 }
 
+const STAFF_COMMISSION_LINE_TYPES = new Set(['service', 'package', 'product'])
+
+function isStaffCommissionSaleLine(sale: Sale): boolean {
+  const t = sale.itemType || 'service'
+  return STAFF_COMMISSION_LINE_TYPES.has(t)
+}
+
+/**
+ * Paid booking total for staff 0.5%: services, packages, and products
+ * (clinic-recognized per line — same rules as clinic net on doctor procedures).
+ */
+export function staffCommissionBaseForBooking(bookingKey: string): number {
+  const lines = getSalesForBooking(bookingKey)
+  if (!lines.length) return 0
+  if (!lines.every((l) => l.status === 'paid')) return 0
+  return round2(
+    lines
+      .filter(isStaffCommissionSaleLine)
+      .reduce((sum, line) => sum + clinicRecognizedAmount(line), 0),
+  )
+}
+
 /** Tagged checkout bookings for one employee (same rules as My Commission). */
 export function listEmployeeTaggedBookings(input: {
   matchNames: string[]
@@ -166,7 +189,7 @@ export function listEmployeeTaggedBookings(input: {
   })
 }
 
-/** 0.5% staff commission on paid tagged sales — identical to My Commission cards. */
+/** 0.5% staff commission on paid tagged sales (services + packages + products). */
 export function computeEmployeeStaffCommission(input: {
   matchNames: string[]
   from: string
@@ -178,7 +201,9 @@ export function computeEmployeeStaffCommission(input: {
     to: input.to,
   })
   const paid = bookings.filter(isPaidBooking)
-  const salesAmount = round2(paid.reduce((s, r) => s + (r.payment || 0), 0))
+  const salesAmount = round2(
+    paid.reduce((s, r) => s + staffCommissionBaseForBooking(r.bookingKey), 0),
+  )
   const commission = round2(salesAmount * STAFF_SALES_COMMISSION_RATE)
   return { salesAmount, commission, bookings }
 }

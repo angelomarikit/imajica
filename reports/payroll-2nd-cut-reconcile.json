@@ -1,0 +1,1471 @@
+{
+  "generatedAt": "2026-12-01T12:20:40.157Z",
+  "sourceFile": "C:/Users/Angelo/Downloads/final.xlsx",
+  "period": {
+    "from": "2026-10-16",
+    "to": "2026-10-31"
+  },
+  "cut": "2nd (16–end)",
+  "appRulesSummary": {
+    "firstCut": "basic − late/undertime + OT + SL/VL only",
+    "secondCut": "same attendance for period + full monthly SSS+MPF, Pag-IBIG, PhilHealth, other, allowance, benefits + month-wide incentives",
+    "shift": "Tue–Sun 9:45–19:00 Manila; OT after 19:30",
+    "rates": {
+      "staffSalesCommission": 0.005,
+      "clinicManagerCommission": 0.01,
+      "attendanceIncentive": 1000,
+      "excelProductCommissionLabel": 0.1
+    }
+  },
+  "staffCount": 20,
+  "attendanceReconciliation": {
+    "withDailyDetail": 4,
+    "withoutDailyDetail": 16,
+    "dailyDetailNote": "Daily Detail sheet in final.xlsx only lists San Mateo staff punches; other branches rely on Payroll summary columns. App compares full punch log from staff_attendance_logs when HR runs Attendance Payroll in the app.",
+    "rowsWithIssues": [],
+    "allClear": 20,
+    "details": [
+      {
+        "name": "Janice Aguirre",
+        "branch": "San Mateo, Rizal",
+        "dailyDetailLinked": true,
+        "dailyRows": 14,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 14,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 146,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 240.29,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 11060,
+          "otPay": 240.29,
+          "totalSalary": 27314.79
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Noraisa Unayan",
+        "branch": "San Mateo, Rizal",
+        "dailyDetailLinked": true,
+        "dailyRows": 14,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 14,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 98,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 153.13,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 10500,
+          "otPay": 153.13,
+          "totalSalary": 26298.63
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Sitti Nur Aisa Tan",
+        "branch": "San Mateo, Rizal",
+        "dailyDetailLinked": true,
+        "dailyRows": 14,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 14,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 366,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 571.88,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 10500,
+          "otPay": 571.88,
+          "totalSalary": 22842.38
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Ynyr Collene Bandoquillo",
+        "branch": "San Mateo, Rizal",
+        "dailyDetailLinked": true,
+        "dailyRows": 14,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 14,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 451,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 751.6700000000001,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 11200,
+          "otPay": 751.6700000000001,
+          "totalSalary": 26737.17
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Allyson Joy Dastala",
+        "branch": "Lipa, Batangas",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 9,
+          "daysAbsent": 5,
+          "gross": 6750,
+          "otPay": 70.31,
+          "totalSalary": 6776.56
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Jizel, Medallada",
+        "branch": "Lipa, Batangas",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 11,
+          "daysAbsent": 3,
+          "gross": 6600,
+          "otPay": 62.5,
+          "totalSalary": 6662.5
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Mariel Wagan",
+        "branch": "Lipa, Batangas",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 11,
+          "daysAbsent": 5,
+          "gross": 8250,
+          "otPay": 0,
+          "totalSalary": 7421.87
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Rowella Jean Ronquillo",
+        "branch": "Lipa, Batangas",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 13,
+          "daysAbsent": 1,
+          "gross": 9750,
+          "otPay": 78.12,
+          "totalSalary": 9484.36
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Umairah Sukol",
+        "branch": "Lipa, Batangas",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 13,
+          "daysAbsent": 1,
+          "gross": 9750,
+          "otPay": 87.5,
+          "totalSalary": 9837.5
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Kerstin Princess Somosera",
+        "branch": "Lipa, Batangas",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 6,
+          "daysAbsent": 8,
+          "gross": 3600,
+          "otPay": 0,
+          "totalSalary": 3600
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Annie Barba",
+        "branch": "Pasig City",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 10500,
+          "otPay": 371.89,
+          "totalSalary": 26280.26
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Hendra Sandigan",
+        "branch": "Pasig City",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 12600,
+          "otPay": 918.77,
+          "totalSalary": 33985.63
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Luzviminda De Guzman",
+        "branch": "Pasig City",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 10500,
+          "otPay": 492.2,
+          "totalSalary": 9992.2
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Sapiya Lomodag",
+        "branch": "Pasig City",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 11060,
+          "otPay": 281.44,
+          "totalSalary": 29593.81
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Veronica Mayo",
+        "branch": "Pasig City",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 11060,
+          "otPay": 373.59999999999997,
+          "totalSalary": 17546.78
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Catherine Joy Estrera",
+        "branch": "Cainta, Rizal",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 14,
+          "daysAbsent": 0,
+          "gross": 10500,
+          "otPay": 185.95,
+          "totalSalary": 9456.26
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Chloe Renee Francisco",
+        "branch": "Cainta, Rizal",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 11,
+          "daysAbsent": 1,
+          "gross": 8800,
+          "otPay": 459.99999999999994,
+          "totalSalary": 23193.5
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Heidi Reyes",
+        "branch": "Cainta, Rizal",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 12,
+          "daysAbsent": 1,
+          "gross": 9000,
+          "otPay": 354.69,
+          "totalSalary": 24742.83
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Melissa Gervacio",
+        "branch": "Cainta, Rizal",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 13,
+          "daysAbsent": 1,
+          "gross": 9750,
+          "otPay": 103.13000000000001,
+          "totalSalary": 25105.16
+        },
+        "issues": [],
+        "formulaMismatches": []
+      },
+      {
+        "name": "Samerah Sandigan",
+        "branch": "all branches",
+        "dailyDetailLinked": false,
+        "dailyRows": 0,
+        "scheduledDaysInPeriod": 14,
+        "rollup": {
+          "present": 0,
+          "absent": 0,
+          "lateMin": 0,
+          "otMin": 0,
+          "undertimeMin": 0,
+          "lateDeduction": 0,
+          "otPay": 0,
+          "undertimeDeduction": 0,
+          "formulaMismatches": []
+        },
+        "sheet": {
+          "daysPresent": 10,
+          "daysAbsent": 4,
+          "gross": 9000,
+          "otPay": 104,
+          "totalSalary": 54429.5
+        },
+        "issues": [],
+        "formulaMismatches": []
+      }
+    ]
+  },
+  "fixedDeductionsReconciliation": {
+    "loaded": false,
+    "note": "No .env — using roster seed fallback only",
+    "rosterSeedCount": 5,
+    "rosterSeedComparison": [
+      {
+        "name": "Janice Aguirre",
+        "branch": "San Mateo, Rizal",
+        "match": true,
+        "source": "payrollRosterSeed.ts",
+        "salaryPerDay": {
+          "sheet": 790,
+          "db": 790,
+          "ok": true
+        },
+        "sssMpf": {
+          "sheet": 900,
+          "db": 900,
+          "ok": true
+        },
+        "pagibig": {
+          "sheet": 200,
+          "db": 200,
+          "ok": true
+        },
+        "philhealth": {
+          "sheet": 513.5,
+          "db": 513.5,
+          "ok": true
+        },
+        "otherDeduction": {
+          "sheet": 1000,
+          "db": 0,
+          "ok": false
+        },
+        "allowance": {
+          "sheet": 0,
+          "db": 0,
+          "ok": true
+        },
+        "lipaAllZero": false,
+        "lipaProfileMissingStatutory": false
+      },
+      {
+        "name": "Noraisa Unayan",
+        "branch": "San Mateo, Rizal",
+        "match": true,
+        "source": "payrollRosterSeed.ts",
+        "salaryPerDay": {
+          "sheet": 750,
+          "db": 750,
+          "ok": true
+        },
+        "sssMpf": {
+          "sheet": 775,
+          "db": 775,
+          "ok": true
+        },
+        "pagibig": {
+          "sheet": 200,
+          "db": 200,
+          "ok": true
+        },
+        "philhealth": {
+          "sheet": 487.5,
+          "db": 487.5,
+          "ok": true
+        },
+        "otherDeduction": {
+          "sheet": 0,
+          "db": 0,
+          "ok": true
+        },
+        "allowance": {
+          "sheet": 0,
+          "db": 0,
+          "ok": true
+        },
+        "lipaAllZero": false,
+        "lipaProfileMissingStatutory": false
+      },
+      {
+        "name": "Sitti Nur Aisa Tan",
+        "branch": "San Mateo, Rizal",
+        "match": true,
+        "source": "payrollRosterSeed.ts",
+        "salaryPerDay": {
+          "sheet": 750,
+          "db": 750,
+          "ok": true
+        },
+        "sssMpf": {
+          "sheet": 775,
+          "db": 775,
+          "ok": true
+        },
+        "pagibig": {
+          "sheet": 200,
+          "db": 200,
+          "ok": true
+        },
+        "philhealth": {
+          "sheet": 487.5,
+          "db": 487.5,
+          "ok": true
+        },
+        "otherDeduction": {
+          "sheet": 2000,
+          "db": 0,
+          "ok": false
+        },
+        "allowance": {
+          "sheet": 0,
+          "db": 0,
+          "ok": true
+        },
+        "lipaAllZero": false,
+        "lipaProfileMissingStatutory": false
+      },
+      {
+        "name": "Ynyr Collene Bandoquillo",
+        "branch": "San Mateo, Rizal",
+        "match": true,
+        "source": "payrollRosterSeed.ts",
+        "salaryPerDay": {
+          "sheet": 800,
+          "db": 800,
+          "ok": true
+        },
+        "sssMpf": {
+          "sheet": 900,
+          "db": 900,
+          "ok": true
+        },
+        "pagibig": {
+          "sheet": 200,
+          "db": 200,
+          "ok": true
+        },
+        "philhealth": {
+          "sheet": 520.5,
+          "db": 520,
+          "ok": false
+        },
+        "otherDeduction": {
+          "sheet": 1000,
+          "db": 0,
+          "ok": false
+        },
+        "allowance": {
+          "sheet": 0,
+          "db": 0,
+          "ok": true
+        },
+        "lipaAllZero": false,
+        "lipaProfileMissingStatutory": false
+      },
+      {
+        "name": "Allyson Joy Dastala",
+        "branch": "Lipa, Batangas",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Jizel, Medallada",
+        "branch": "Lipa, Batangas",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Mariel Wagan",
+        "branch": "Lipa, Batangas",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Rowella Jean Ronquillo",
+        "branch": "Lipa, Batangas",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Umairah Sukol",
+        "branch": "Lipa, Batangas",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Kerstin Princess Somosera",
+        "branch": "Lipa, Batangas",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Annie Barba",
+        "branch": "Pasig City",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Hendra Sandigan",
+        "branch": "Pasig City",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Luzviminda De Guzman",
+        "branch": "Pasig City",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Sapiya Lomodag",
+        "branch": "Pasig City",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Veronica Mayo",
+        "branch": "Pasig City",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Catherine Joy Estrera",
+        "branch": "Cainta, Rizal",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Chloe Renee Francisco",
+        "branch": "Cainta, Rizal",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Heidi Reyes",
+        "branch": "Cainta, Rizal",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Melissa Gervacio",
+        "branch": "Cainta, Rizal",
+        "match": false,
+        "source": "payrollRosterSeed.ts"
+      },
+      {
+        "name": "Samerah Sandigan",
+        "branch": "all branches",
+        "match": true,
+        "source": "payrollRosterSeed.ts",
+        "salaryPerDay": {
+          "sheet": 900,
+          "db": 900,
+          "ok": true
+        },
+        "sssMpf": {
+          "sheet": 1000,
+          "db": 1050,
+          "ok": false
+        },
+        "pagibig": {
+          "sheet": 200,
+          "db": 200,
+          "ok": true
+        },
+        "philhealth": {
+          "sheet": 585.5,
+          "db": 585,
+          "ok": false
+        },
+        "otherDeduction": {
+          "sheet": 0,
+          "db": 0,
+          "ok": true
+        },
+        "allowance": {
+          "sheet": 2000,
+          "db": 0,
+          "ok": false
+        },
+        "lipaAllZero": false,
+        "lipaProfileMissingStatutory": false
+      }
+    ],
+    "liveDbError": "{\"code\":\"42703\",\"details\":null,\"hint\":null,\"message\":\"column payroll_employee_profiles.full_name does not exist\"}",
+    "lipaNote": "Lipa rows with all-zero statutory in Excel mean Employee Database has no SSS/Pag-IBIG/PhilHealth/other/allowance for those staff in this export. App applies the same: zero until HR fills payroll_employee_profiles (2nd cut only)."
+  },
+  "lipaStatutoryZeros": [
+    {
+      "name": "Allyson Joy Dastala",
+      "sheet": {
+        "sssMpf": 0,
+        "pagibig": 0,
+        "philhealth": 0,
+        "other": 0,
+        "allowance": 0
+      }
+    },
+    {
+      "name": "Jizel, Medallada",
+      "sheet": {
+        "sssMpf": 0,
+        "pagibig": 0,
+        "philhealth": 0,
+        "other": 0,
+        "allowance": 0
+      }
+    },
+    {
+      "name": "Mariel Wagan",
+      "sheet": {
+        "sssMpf": 0,
+        "pagibig": 0,
+        "philhealth": 0,
+        "other": 0,
+        "allowance": 0
+      }
+    },
+    {
+      "name": "Rowella Jean Ronquillo",
+      "sheet": {
+        "sssMpf": 0,
+        "pagibig": 0,
+        "philhealth": 0,
+        "other": 0,
+        "allowance": 0
+      }
+    },
+    {
+      "name": "Umairah Sukol",
+      "sheet": {
+        "sssMpf": 0,
+        "pagibig": 0,
+        "philhealth": 0,
+        "other": 0,
+        "allowance": 0
+      }
+    },
+    {
+      "name": "Kerstin Princess Somosera",
+      "sheet": {
+        "sssMpf": 0,
+        "pagibig": 0,
+        "philhealth": 0,
+        "other": 0,
+        "allowance": 0
+      }
+    }
+  ],
+  "incentivesReconciliation": {
+    "duplicates": [
+      {
+        "branch": "San Mateo, Rizal",
+        "incentives": 8203,
+        "names": [
+          "Janice Aguirre",
+          "Noraisa Unayan",
+          "Sitti Nur Aisa Tan"
+        ]
+      },
+      {
+        "branch": "Pasig City",
+        "incentives": 9130.87,
+        "names": [
+          "Annie Barba",
+          "Sapiya Lomodag"
+        ]
+      }
+    ],
+    "mappings": [
+      {
+        "name": "Janice Aguirre",
+        "branch": "San Mateo, Rizal",
+        "position": "Staff",
+        "excel": {
+          "incentives": 8203,
+          "productCommission10": 7425,
+          "planB": 2000,
+          "noLateNoAbsent": 1000
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 1640600,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 74250
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "eligible in app",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Noraisa Unayan",
+        "branch": "San Mateo, Rizal",
+        "position": "Staff",
+        "excel": {
+          "incentives": 8203,
+          "productCommission10": 5905,
+          "planB": 2000,
+          "noLateNoAbsent": 1000
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 1640600,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 59050
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "eligible in app",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Sitti Nur Aisa Tan",
+        "branch": "San Mateo, Rizal",
+        "position": "Staff",
+        "excel": {
+          "incentives": 8203,
+          "productCommission10": 6030,
+          "planB": 0,
+          "noLateNoAbsent": 1000
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 1640600,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 60300
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "eligible in app",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Ynyr Collene Bandoquillo",
+        "branch": "San Mateo, Rizal",
+        "position": "Clinic Manager",
+        "excel": {
+          "incentives": 16406,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 1000
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 3281200,
+          "ifIncentivesIsManagerOnePercent": 1640600,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": "branch paid sales × 1%",
+          "planB": "plan_b_incentives table",
+          "attendance1000": "eligible in app",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        },
+        "octoberBranchGross": 1640600,
+        "appManagerCommission1pct": 16406,
+        "excelVsAppManagerDelta": 0
+      },
+      {
+        "name": "Allyson Joy Dastala",
+        "branch": "Lipa, Batangas",
+        "position": "Staff",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Jizel, Medallada",
+        "branch": "Lipa, Batangas",
+        "position": "Staff",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Mariel Wagan",
+        "branch": "Lipa, Batangas",
+        "position": "Staff",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Rowella Jean Ronquillo",
+        "branch": "Lipa, Batangas",
+        "position": "Staff",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Umairah Sukol",
+        "branch": "Lipa, Batangas",
+        "position": "Clinic Manager",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": "branch paid sales × 1%",
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Kerstin Princess Somosera",
+        "branch": "Lipa, Batangas",
+        "position": "Staff",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Annie Barba",
+        "branch": "Pasig City",
+        "position": "Staff",
+        "excel": {
+          "incentives": 9130.87,
+          "productCommission10": 5740,
+          "planB": 2000,
+          "noLateNoAbsent": 1000
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 1826174,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 57400
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "eligible in app",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Hendra Sandigan",
+        "branch": "Pasig City",
+        "position": "Clinic Manager",
+        "excel": {
+          "incentives": 18261.74,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 3652348,
+          "ifIncentivesIsManagerOnePercent": 1826174,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": "branch paid sales × 1%",
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        },
+        "octoberBranchGross": 1826174,
+        "appManagerCommission1pct": 18261.74,
+        "excelVsAppManagerDelta": 0
+      },
+      {
+        "name": "Luzviminda De Guzman",
+        "branch": "Pasig City",
+        "position": "Staff",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Sapiya Lomodag",
+        "branch": "Pasig City",
+        "position": "Staff",
+        "excel": {
+          "incentives": 9130.87,
+          "productCommission10": 8735,
+          "planB": 2000,
+          "noLateNoAbsent": 1000
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 1826174,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 87350
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "eligible in app",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Veronica Mayo",
+        "branch": "Pasig City",
+        "position": "Staff",
+        "excel": {
+          "incentives": 4070.25,
+          "productCommission10": 3770,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 814050,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 37700
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Catherine Joy Estrera",
+        "branch": "Cainta, Rizal",
+        "position": "Staff",
+        "excel": {
+          "incentives": 0,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": null,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Chloe Renee Francisco",
+        "branch": "Cainta, Rizal",
+        "position": "Clinic Manager",
+        "excel": {
+          "incentives": 11998,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 2399600,
+          "ifIncentivesIsManagerOnePercent": 1199800,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": "branch paid sales × 1%",
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        },
+        "octoberBranchGross": 1350500,
+        "appManagerCommission1pct": 13505,
+        "excelVsAppManagerDelta": -1507
+      },
+      {
+        "name": "Heidi Reyes",
+        "branch": "Cainta, Rizal",
+        "position": "Staff",
+        "excel": {
+          "incentives": 5787.84,
+          "productCommission10": 10380,
+          "planB": 2000,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 1157568,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 103800
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Melissa Gervacio",
+        "branch": "Cainta, Rizal",
+        "position": "Staff",
+        "excel": {
+          "incentives": 6270.16,
+          "productCommission10": 9710,
+          "planB": 2000,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 1254032,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": 97100
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      },
+      {
+        "name": "Samerah Sandigan",
+        "branch": "all branches",
+        "position": "OM",
+        "excel": {
+          "incentives": 45111,
+          "productCommission10": 0,
+          "planB": 0,
+          "noLateNoAbsent": 0
+        },
+        "impliedBases": {
+          "ifIncentivesIsStaffHalfPercent": 9022200,
+          "ifIncentivesIsManagerOnePercent": null,
+          "ifProductColIsTenPercent": null
+        },
+        "appWouldInclude": {
+          "staffSalesCommission0_5pct": "gatherPayslipIncentives — full month paid sales × 0.5%",
+          "managerCommission1pct": null,
+          "planB": "plan_b_incentives table",
+          "attendance1000": "not eligible or not linked",
+          "product10pct": "NOT IN APP — spreadsheet-only column unless client confirms"
+        }
+      }
+    ]
+  },
+  "october2026SalesForIncentiveCheck": {
+    "source": "org_dashboard_sales_by_branch",
+    "range": {
+      "from": "2026-10-01",
+      "to": "2026-10-31"
+    },
+    "branches": [
+      {
+        "branchId": "22222222-2222-2222-2222-222222222203",
+        "branchName": "Pasig City",
+        "gross": 1826174,
+        "clinicNet": 1826174,
+        "managerCommission1pct": 18261.74
+      },
+      {
+        "branchId": "22222222-2222-2222-2222-222222222201",
+        "branchName": "San Mateo, Rizal",
+        "gross": 1640600,
+        "clinicNet": 1640600,
+        "managerCommission1pct": 16406
+      },
+      {
+        "branchId": "22222222-2222-2222-2222-222222222202",
+        "branchName": "Cainta, Rizal",
+        "gross": 1350500,
+        "clinicNet": 1350500,
+        "managerCommission1pct": 13505
+      },
+      {
+        "branchId": "22222222-2222-2222-2222-222222222206",
+        "branchName": "Bacoor, Cavite",
+        "gross": 621092,
+        "clinicNet": 621092,
+        "managerCommission1pct": 6210.92
+      },
+      {
+        "branchId": "22222222-2222-2222-2222-222222222205",
+        "branchName": "Dasmariñas, Cavite",
+        "gross": 123448,
+        "clinicNet": 123448,
+        "managerCommission1pct": 1234.48
+      },
+      {
+        "branchId": "22222222-2222-2222-2222-222222222204",
+        "branchName": "Lipa, Batangas",
+        "gross": 68300,
+        "clinicNet": 68300,
+        "managerCommission1pct": 683
+      }
+    ],
+    "notes": "Compare manager \"Incentives\" column to managerCommission1pct. Staff 0.5% requires per-employee tagged sales (gatherPayslipIncentives), not branch gross alone."
+  },
+  "productCommission10Percent": {
+    "question": "Is Excel \"product commission 10%\" official payroll policy?",
+    "codebaseFinding": "No payroll service applies 10% on products. Staff checkout commission is 0.5% (STAFF_SALES_COMMISSION_RATE). Booking UI has unrelated \"Staff 10%\" option. staff_positions seed has Aesthetician role rate 0.10 — not wired to this Excel column.",
+    "recommendation": "Treat product commission 10% as legacy spreadsheet / manual column until HR confirms. Do not auto-import without a new rule + migration.",
+    "clientAction": "Confirm whether 10% applies to product line items only, all tagged sales, or a manual Plan B–style entry."
+  }
+}

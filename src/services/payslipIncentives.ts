@@ -1,3 +1,4 @@
+import { isHeadOfficeStaffPerson } from '@/constants/headOfficeStaff'
 import {
   ATTENDANCE_INCENTIVE_AMOUNT,
   MILESTONE_PAYOUT_DAY,
@@ -52,7 +53,21 @@ function isClinicManagerForEmployee(row: AttendancePayrollRow): boolean {
 function isOperationsManagerForEmployee(row: AttendancePayrollRow): boolean {
   const role = resolveEmployeeRole(row)
   if (role === 'OPERATIONS_MANAGER') return true
-  return /operations manager/i.test(row.employee.jobTitle)
+  if (
+    isHeadOfficeStaffPerson({
+      email: row.employee.email,
+      emails: row.employee.matchEmails,
+      fullName: row.employee.fullName,
+    })
+  ) {
+    return true
+  }
+  return /operations manager|general manager/i.test(row.employee.jobTitle)
+}
+
+function isClinicManagerForPayroll(row: AttendancePayrollRow): boolean {
+  if (isOperationsManagerForEmployee(row)) return false
+  return isClinicManagerForEmployee(row)
 }
 
 /**
@@ -96,8 +111,8 @@ export function gatherPayslipIncentives(input: {
     to: salesRange.to,
   })
 
-  const isClinicManager = isClinicManagerForEmployee(row)
-  const isOperationsManager = !isClinicManager && isOperationsManagerForEmployee(row)
+  const isOperationsManager = isOperationsManagerForEmployee(row)
+  const isClinicManager = isClinicManagerForPayroll(row)
   let managerBranchSales = 0
   let managerCommission = 0
   if (isClinicManager) {

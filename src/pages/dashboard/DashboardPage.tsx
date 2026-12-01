@@ -92,6 +92,40 @@ function safeName(name: unknown, fallback = 'Unknown') {
   return s || fallback
 }
 
+function formatCashDayLabel(dateKey: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey
+  const [y, m, d] = dateKey.split('-').map(Number)
+  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function cashCarriedOverCaption(cash: {
+  cashDay: string
+  priorCashDay: string
+  lastConfirmedDate: string | null
+  unclosedDays: number
+  companyCombined: boolean
+}): string {
+  const biz = `Business day ${formatCashDayLabel(cash.cashDay)} (opens 8:00 AM Manila)`
+  if (cash.companyCombined) {
+    return `${biz} · combined drawer`
+  }
+  if (cash.lastConfirmedDate) {
+    const anchor = formatCashDayLabel(cash.lastConfirmedDate)
+    if (cash.unclosedDays > 0) {
+      return `${biz} · last confirm ${anchor}, auto-carried through ${formatCashDayLabel(cash.priorCashDay)}`
+    }
+    if (cash.lastConfirmedDate === cash.priorCashDay) {
+      return `${biz} · from confirmed ending ${anchor}`
+    }
+    return `${biz} · anchored from confirm ${anchor}`
+  }
+  return biz
+}
+
 function initials(name: unknown) {
   const parts = safeName(name, '—').split(/\s+/).filter(Boolean)
   if (parts.length >= 2) return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase()
@@ -1389,6 +1423,10 @@ function BranchOpsDashboard() {
       )
       const deducted = expenseCashOut + manualDeducted + doctorFeesCashDay
       const branchEndings: Record<string, number> = {}
+      const confirmDates = orgCashState.branches
+        .map((b) => b.lastConfirmedDate)
+        .filter((d): d is string => Boolean(d))
+        .sort()
       for (const row of orgCashState.branches) {
         if (row.branchId) branchEndings[row.branchId] = row.ending
       }
@@ -1401,6 +1439,8 @@ function BranchOpsDashboard() {
         doctorFeesCashDay,
         cashDay,
         priorCashDay,
+        lastConfirmedDate: confirmDates.at(-1) ?? null,
+        beginningSource: 'combined',
         companyCombined: true as const,
         cashReady: true,
         cashIn,
@@ -1425,6 +1465,8 @@ function BranchOpsDashboard() {
         unclosedDays,
         carriedBalance,
         priorDayComputedCash,
+        lastConfirmedDate,
+        beginningSource,
       } = branchCashState
       const deducted = expenseCashOut + manualDeducted + doctorFeesCashDay
       return {
@@ -1436,6 +1478,8 @@ function BranchOpsDashboard() {
         doctorFeesCashDay,
         cashDay,
         priorCashDay,
+        lastConfirmedDate: lastConfirmedDate ?? null,
+        beginningSource,
         companyCombined: false as const,
         cashReady: true,
         cashIn,
@@ -1458,6 +1502,8 @@ function BranchOpsDashboard() {
       doctorFeesCashDay: 0,
       cashDay,
       priorCashDay,
+      lastConfirmedDate: null as string | null,
+      beginningSource: '',
       companyCombined: showCompanyCashOnHand,
       cashReady: false,
       cashIn: 0,
@@ -2025,8 +2071,8 @@ function BranchOpsDashboard() {
                 {cash.cashReady ? formatPesoExact(cash.beginning) : '—'}
               </p>
               {cash.cashReady ? (
-                <p className="mt-1 text-[10px] font-medium text-slate-500">
-                  Into today&apos;s drawer · {cash.cashDay}
+                <p className="mt-1 text-[10px] font-medium leading-snug text-slate-500">
+                  {cashCarriedOverCaption(cash)}
                 </p>
               ) : null}
             </div>
@@ -2047,9 +2093,58 @@ function BranchOpsDashboard() {
               {cash.cashReady ? formatPesoExact(cash.cashIn) : '—'}
             </p>
           </div>
+          <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
+            Physical cash tenders only — not card, GCash, or clinic net sales.
+          </p>
           {cash.cashReady ? (
-            <p className="mt-2 text-[10px] leading-snug text-slate-500">
-              Carried over + today&apos;s cash in − today&apos;s deductions = in drawer now
+            <div className="mt-3 rounded-xl border border-amber-100/90 bg-amber-50/40 px-3.5 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-900/80">
+                Today&apos;s deductions
+              </p>
+              <dl className="mt-2 space-y-1.5 text-xs text-slate-700">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-600">Deduct cash (bank / remittance)</dt>
+                  <dd className="shrink-0 font-metric font-semibold tabular-nums text-slate-900">
+                    −{formatPesoExact(cash.manualDeducted)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-600">Expenses (deduct from drawer)</dt>
+                  <dd className="shrink-0 font-metric font-semibold tabular-nums text-slate-900">
+                    −{formatPesoExact(cash.expenseCashOut)}
+                  </dd>
+                </div>
+                {cash.doctorFeesCashDay > 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">Doctor fees (cash payout)</dt>
+                    <dd className="shrink-0 font-metric font-semibold tabular-nums text-slate-900">
+                      −{formatPesoExact(cash.doctorFeesCashDay)}
+                    </dd>
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-2 border-t border-amber-200/80 pt-2">
+                  <dt className="font-semibold text-slate-800">Total deductions</dt>
+                  <dd className="shrink-0 font-metric text-sm font-bold tabular-nums text-amber-950">
+                    −{formatPesoExact(cash.deducted)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          ) : null}
+          {cash.cashReady ? (
+            <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-relaxed text-slate-600 ring-1 ring-slate-200/80">
+              <span className="font-semibold text-slate-800">Till math: </span>
+              {formatPesoExact(cash.beginning)}
+              <span className="text-slate-400"> carried over</span>
+              {' + '}
+              {formatPesoExact(cash.cashIn)}
+              <span className="text-slate-400"> cash in</span>
+              {' − '}
+              {formatPesoExact(cash.deducted)}
+              <span className="text-slate-400"> deductions</span>
+              {' = '}
+              <span className="font-semibold text-emerald-900">{formatPesoExact(cash.ending)}</span>
+              <span className="text-slate-400"> in drawer</span>
             </p>
           ) : null}
           {cash.companyCombined ? (

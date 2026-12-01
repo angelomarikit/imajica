@@ -42,6 +42,8 @@ import { subscribeEmployeeHr } from '@/services/staffDirectoryService'
 import { subscribePayrollProfiles } from '@/services/payrollProfileService'
 import { buildPayslipDocument, type BuiltPayslip } from '@/services/payslipCompute'
 import { gatherPayslipIncentives } from '@/services/payslipIncentives'
+import { payrollSpreadsheetLabels } from '@/constants/payrollSpreadsheetExport'
+import { buildPayrollSheetRows, splitIncentivesForExport } from '@/utils/payrollExcelExport'
 import {
   deletePayslip,
   listPayslipsForStaff,
@@ -126,11 +128,14 @@ function sumIncentives(
       (row.benefitsDeduction || 0)) *
       100,
   ) / 100
+  const exportSplit = splitIncentivesForExport(inc)
   return {
     incentives: Math.round(total * 100) / 100,
     staffCommission: inc.staffSalesCommission,
     netDeductions,
     netWithIncentives: Math.round((row.netPay + total) * 100) / 100,
+    exportIncentives: exportSplit,
+    incentiveBundle: inc,
   }
 }
 
@@ -345,67 +350,11 @@ export function AttendancePayrollPage({
     try {
       const XLSX = await import('xlsx')
       const workbook = XLSX.utils.book_new()
-      const summary = [
-        ['Period', `${from} to ${to}`],
-        ['Shift', `Tue–Sun ${PAYROLL_DEFAULT_SHIFT.startHour}:${String(PAYROLL_DEFAULT_SHIFT.startMinute).padStart(2, '0')} – ${PAYROLL_DEFAULT_SHIFT.endHour}:${String(PAYROLL_DEFAULT_SHIFT.endMinute).padStart(2, '0')}`],
-        [],
-        [
-          'Staff',
-          'Position',
-          'Branch',
-          'Salary/Day',
-          'Days Present',
-          'Days Absent',
-          'SL',
-          'VL',
-          'SL/VL Pay',
-          'Late (min)',
-          'OT (min)',
-          'OT Pay',
-          'Undertime (min)',
-          'Gross (basic)',
-          'Incentives',
-          'Staff Commission 0.5%',
-          'Late Deduction',
-          'Undertime Deduction',
-          'SSS+MPF',
-          'Pag-IBIG',
-          'PhilHealth',
-          'Other Deduction',
-          'Benefits (2nd cut)',
-          '2nd Cut?',
-          'Total Deductions',
-          'Net Pay (incl. OT + incentives)',
-        ],
-        ...payrollRows.map(({ row: r, incentives, staffCommission, netDeductions, netWithIncentives }) => [
-          r.employee.fullName,
-          r.employee.jobTitle,
-          r.employee.branchLabel,
-          r.employee.salaryPerDay,
-          r.daysPresent,
-          r.daysAbsent,
-          r.sickLeaveDays || 0,
-          r.vacationLeaveDays || 0,
-          r.leavePay || 0,
-          r.lateMinutes,
-          r.overtimeMinutes || 0,
-          r.overtimePay || 0,
-          r.undertimeMinutes,
-          r.grossPay,
-          incentives,
-          staffCommission,
-          r.lateDeduction,
-          r.undertimeDeduction,
-          r.sssDeduction,
-          r.pagibigDeduction,
-          r.philhealthDeduction,
-          r.otherDeduction || 0,
-          r.benefitsDeduction || 0,
-          r.isSecondCut ? 'Yes' : 'No',
-          netDeductions,
-          netWithIncentives,
-        ]),
-      ]
+      const shiftLabel = `Tue–Sun ${PAYROLL_DEFAULT_SHIFT.startHour}:${String(PAYROLL_DEFAULT_SHIFT.startMinute).padStart(2, '0')} – ${PAYROLL_DEFAULT_SHIFT.endHour}:${String(PAYROLL_DEFAULT_SHIFT.endMinute).padStart(2, '0')}`
+      const summary = buildPayrollSheetRows(
+        payrollRows.map((p) => ({ row: p.row, inc: p.exportIncentives })),
+        { from, to, shiftLabel },
+      )
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(summary), 'Payroll')
 
       const detail: (string | number)[][] = [
@@ -424,9 +373,16 @@ export function AttendancePayrollPage({
         ],
       ]
       for (const { row: r } of payrollRows) {
+        const sheetStaff = payrollSpreadsheetLabels({
+          fullName: r.employee.fullName,
+          email: r.employee.email,
+          matchEmails: r.employee.matchEmails,
+          jobTitle: r.employee.jobTitle,
+          branchLabel: r.employee.branchLabel,
+        }).staff
         for (const d of r.dayDetails) {
           detail.push([
-            r.employee.fullName,
+            sheetStaff,
             d.dateKey,
             d.status,
             d.timeIn ? formatManilaTime(d.timeIn) : '',

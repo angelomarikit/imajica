@@ -171,8 +171,8 @@ export function buildPayslipDocument(input: {
           ? `${inc.staffSalesAmount.toLocaleString('en-PH', {
               style: 'currency',
               currency: 'PHP',
-            })} tagged paid sales this month (My Commission) × ${(STAFF_SALES_COMMISSION_RATE * 100).toFixed(1)}%`
-          : `No tagged paid sales this month × ${(STAFF_SALES_COMMISSION_RATE * 100).toFixed(1)}%`,
+            })} tagged paid services + products this month × ${(STAFF_SALES_COMMISSION_RATE * 100).toFixed(1)}%`
+          : `No tagged paid services/products this month × ${(STAFF_SALES_COMMISSION_RATE * 100).toFixed(1)}%`,
       amount: round2(inc.staffSalesCommission),
       includeInTotal: inc.staffSalesCommission > 0,
     })

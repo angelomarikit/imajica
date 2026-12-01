@@ -54,6 +54,7 @@ import {
   computeClinicManagerCommission,
   computeOperationsManagerCommission,
   listEmployeeTaggedBookings,
+  staffCommissionBaseForBooking,
   resolveEmployeeMatchNames,
   saleDateKey,
 } from '@/services/staffCommissionService'
@@ -131,7 +132,7 @@ function bookingHasProduct(bookingKey: string, selectedProduct: string) {
 
 /** Amount credited for KPI/graph under current product filter. */
 function creditedAmount(row: TodayBookingRow, selectedProduct: string) {
-  if (selectedProduct === ALL_PRODUCTS) return row.payment
+  if (selectedProduct === ALL_PRODUCTS) return staffCommissionBaseForBooking(row.bookingKey)
   const target = productKey(selectedProduct)
   return getSalesForBooking(row.bookingKey)
     .filter((l) => l.itemType === 'product' && productKey(l.treatmentOrPackage || '') === target)
