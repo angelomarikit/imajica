@@ -502,6 +502,58 @@ export async function fetchBranchCashOnHandState(input: {
   return mapped
 }
 
+export type BranchCashLedgerRow = {
+  date: string
+  cashIn: number
+  expenseCashOut: number
+  doctorFeesCashDay: number
+  manualDeducted: number
+  runningEnding: number
+}
+
+export type BranchCashOnHandLedger = {
+  ok: boolean
+  branchId: string
+  epochDate: string | null
+  fromDay: string
+  toDay: string
+  rows: BranchCashLedgerRow[]
+}
+
+export async function fetchBranchCashOnHandLedger(input: {
+  branchId: string
+  toDay: string
+}): Promise<BranchCashOnHandLedger | null> {
+  if (!isSupabaseConfigured || !supabase || !input.branchId || !input.toDay) return null
+
+  const { data, error } = await supabase.rpc('branch_cash_on_hand_ledger', {
+    p_branch_id: input.branchId,
+    p_to_day: input.toDay,
+  })
+  if (error || !data || typeof data !== 'object') return null
+  const raw = data as Record<string, unknown>
+  if (raw.ok === false) return null
+  const rowsRaw = Array.isArray(raw.rows) ? raw.rows : []
+  return {
+    ok: true,
+    branchId: String(raw.branch_id ?? input.branchId),
+    epochDate: raw.epoch_date ? String(raw.epoch_date).slice(0, 10) : null,
+    fromDay: String(raw.from_day ?? '').slice(0, 10),
+    toDay: String(raw.to_day ?? input.toDay).slice(0, 10),
+    rows: rowsRaw.map((r) => {
+      const obj = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
+      return {
+        date: String(obj.date ?? '').slice(0, 10),
+        cashIn: num(obj.cash_in),
+        expenseCashOut: num(obj.expense_cash_out),
+        doctorFeesCashDay: num(obj.doctor_fees_cash_day),
+        manualDeducted: num(obj.manual_deducted),
+        runningEnding: num(obj.running_ending),
+      }
+    }),
+  }
+}
+
 export async function fetchOrgCashOnHandState(input: {
   cashDay: string
 }): Promise<OrgCashOnHandState | null> {

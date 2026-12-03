@@ -46,12 +46,14 @@ import { getExpenses, preloadExpensesFromSupabase, subscribeExpenses } from '@/s
 import {
   CASH_ON_HAND_ROLLOUT_EPOCH,
   fetchBranchCashCollected,
+  fetchBranchCashOnHandLedger,
   fetchBranchCashOnHandState,
   fetchBranchDoctorFeesCashDay,
   fetchBranchDashboardSalesSummary,
   fetchOrgCashOnHandState,
   cashOnHandEpochForBranch,
   fetchOrgDashboardSalesByBranch,
+  type BranchCashOnHandLedger,
   type BranchCashOnHandState,
   type BranchDashboardSalesSummary,
   type OrgCashOnHandState,
@@ -912,6 +914,9 @@ function BranchOpsDashboard() {
   /** Cash on Hand till state (carryforward + today) from Supabase RPC. */
   const [branchCashState, setBranchCashState] = useState<BranchCashOnHandState | null>(null)
   const [orgCashState, setOrgCashState] = useState<OrgCashOnHandState | null>(null)
+  const [cashLedgerOpen, setCashLedgerOpen] = useState(false)
+  const [cashLedgerLoading, setCashLedgerLoading] = useState(false)
+  const [cashLedger, setCashLedger] = useState<BranchCashOnHandLedger | null>(null)
 
   useEffect(() => {
     const refreshSales = () => setSales(getSales())
@@ -2169,6 +2174,28 @@ function BranchOpsDashboard() {
                 Deduct Cash
               </Button>
             ) : null}
+            {scopeBranchId ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="rounded-xl"
+                onClick={async () => {
+                  setCashLedgerOpen(true)
+                  setCashLedgerLoading(true)
+                  try {
+                    const data = await fetchBranchCashOnHandLedger({
+                      branchId: scopeBranchId,
+                      toDay: cashBusinessDateKey(),
+                    })
+                    setCashLedger(data)
+                  } finally {
+                    setCashLedgerLoading(false)
+                  }
+                }}
+              >
+                Cash Ledger
+              </Button>
+            ) : null}
             {cash.companyCombined ? (
               <Button
                 type="button"
@@ -2378,6 +2405,86 @@ function BranchOpsDashboard() {
       <p className="pb-1 text-center text-xs text-slate-400">
         © {new Date().getFullYear()} Imajica Medical Aesthetics
       </p>
+
+      {cashLedgerOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]">
+          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  Cash on Hand Ledger — {branchLabel}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Day-by-day physical cash timeline (8:00 AM Manila business day)
+                  {cashLedger?.epochDate ? ` · Since ${cashLedger.epochDate}` : ''}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                className="rounded-xl"
+                onClick={() => setCashLedgerOpen(false)}
+              >
+                Close
+              </Button>
+            </div>
+            <div className="overflow-auto p-4">
+              {cashLedgerLoading ? (
+                <p className="py-10 text-center text-sm text-slate-500">Loading cash ledger…</p>
+              ) : !cashLedger ? (
+                <p className="py-10 text-center text-sm text-amber-800">
+                  Cash Ledger RPC not yet enabled on Supabase. Run migration{' '}
+                  <code className="rounded bg-amber-50 px-1.5 py-0.5 text-xs">
+                    20261203000123_fix_cash_on_hand_doctor_fees_and_rpc.sql
+                  </code>{' '}
+                  to view the server-side day-by-day audit trail.
+                </p>
+              ) : cashLedger.rows.length === 0 ? (
+                <p className="py-10 text-center text-sm text-slate-500">
+                  No cash transactions recorded in this period.
+                </p>
+              ) : (
+                <table className="w-full min-w-[36rem] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                      <th className="px-3 py-2.5">Business Day</th>
+                      <th className="px-3 py-2.5 text-right">Cash In</th>
+                      <th className="px-3 py-2.5 text-right">Expenses</th>
+                      <th className="px-3 py-2.5 text-right">Doctor Cash</th>
+                      <th className="px-3 py-2.5 text-right">Deduct Cash</th>
+                      <th className="px-3 py-2.5 text-right">Ending Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cashLedger.rows.map((row) => (
+                      <tr key={row.date} className="border-t border-slate-100 hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 font-medium text-slate-900">{row.date}</td>
+                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-emerald-800">
+                          {row.cashIn > 0 ? `+${formatPesoExact(row.cashIn)}` : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-rose-700">
+                          {row.expenseCashOut > 0 ? `−${formatPesoExact(row.expenseCashOut)}` : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-rose-700">
+                          {row.doctorFeesCashDay > 0
+                            ? `−${formatPesoExact(row.doctorFeesCashDay)}`
+                            : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-amber-800">
+                          {row.manualDeducted > 0 ? `−${formatPesoExact(row.manualDeducted)}` : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-metric font-semibold tabular-nums text-slate-950">
+                          {formatPesoExact(row.runningEnding)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
