@@ -163,26 +163,30 @@ export function safeLocalSetItem(key: string, value: string): boolean {
     localStorage.setItem(key, value)
     return true
   } catch (err) {
-    if (!isQuotaError(err)) throw err
+    if (!isQuotaError(err)) {
+      // Incognito / strict privacy settings can throw SecurityError on localStorage writes.
+      console.warn('[storage] write blocked for', key, err)
+      return false
+    }
     reclaimNonAuthSpace()
     try {
       localStorage.setItem(key, value)
       return true
     } catch (err2) {
-      if (!isQuotaError(err2)) throw err2
+      if (!isQuotaError(err2)) return false
       reclaimHeavyCaches(key)
       reclaimCashMirrorKeys()
       try {
         localStorage.setItem(key, value)
         return true
       } catch (err3) {
-        if (!isQuotaError(err3)) throw err3
+        if (!isQuotaError(err3)) return false
         reclaimOtherImajicaCaches(key)
         try {
           localStorage.setItem(key, value)
           return true
         } catch (err4) {
-          if (!isQuotaError(err4)) throw err4
+          if (!isQuotaError(err4)) return false
           console.warn('[storage] quota still exceeded for', key)
           return false
         }
@@ -235,18 +239,28 @@ export function createSupabaseAuthStorage(): {
     }
   }
   return {
-    getItem: (key) => safeLocalGetItem(key),
+    getItem: (key) => {
+      const stored = safeLocalGetItem(key)
+      if (stored !== null) return stored
+      return memoryAuthFallback.get(key) ?? null
+    },
     setItem: (key, value) => {
+      // Always keep an in-memory copy so Incognito / blocked storage / full quota
+      // can never wipe an active JWT mid-session.
+      memoryAuthFallback.set(key, value)
       const ok = safeLocalSetItem(key, value)
       if (!ok) {
         // Last resort: wipe clinic caches again and try once more for auth only
         reclaimAggressivelyForAuthWrite(key)
         const retry = safeLocalSetItem(key, value)
         if (!retry) {
-          console.warn('[storage] auth token write still failed for', key)
+          console.warn('[storage] auth token write still failed for', key, '(using in-memory fallback)')
         }
       }
     },
-    removeItem: (key) => safeLocalRemoveItem(key),
+    removeItem: (key) => {
+      memoryAuthFallback.delete(key)
+      safeLocalRemoveItem(key)
+    },
   }
 }

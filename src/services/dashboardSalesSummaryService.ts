@@ -2,7 +2,7 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 import { BRANCH_IDS } from '@/constants/teamAccountsSeed'
 import { cashBusinessDayBounds } from '@/services/cashDrawerService'
 import { clinicNameKey } from '@/services/branchService'
-import { requireSupabaseSession } from '@/utils/supabaseSession'
+import { requireSupabaseSession, softRefreshSupabaseSession } from '@/utils/supabaseSession'
 
 export type BranchDashboardSalesSummary = {
   ok: boolean
@@ -180,14 +180,30 @@ export async function fetchBranchDashboardSalesSummary(input: {
   to: string
   today?: string
 }): Promise<DashboardRpcResult<BranchDashboardSalesSummary>> {
-  try {
-    await requireSupabaseSession()
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Session expired. Sign in again, then retry.'
-    return { status: 'error', message }
+  // Let Supabase server validate the JWT directly instead of blocking on local
+  // clock checks (fixes PCs with skewed clocks / concurrent refresh races).
+  if (isSupabaseConfigured && supabase) {
+    const { data } = await supabase.auth.getSession()
+    if (!data.session?.access_token) {
+      await softRefreshSupabaseSession()
+    }
   }
 
-  const first = await callBranchDashboardSalesSummary(input)
+  let first = await callBranchDashboardSalesSummary(input)
+
+  // If the server itself says the JWT is expired / missing, refresh once and retry.
+  if (first.status === 'error' && /session expired|jwt expired|invalid jwt|401/i.test(first.message)) {
+    try {
+      await requireSupabaseSession()
+      first = await callBranchDashboardSalesSummary(input)
+    } catch {
+      return {
+        status: 'error',
+        message: 'Session expired. Sign out and sign in again, then click Retry.',
+      }
+    }
+  }
+
   if (first.status !== 'error' || !/not allowed|session expired/i.test(first.message)) {
     return first
   }

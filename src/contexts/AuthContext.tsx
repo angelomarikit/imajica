@@ -436,7 +436,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               sessionUser.branchName = local.name
             }
           }
-          if (sessionUser.role !== 'CLIENT') {
+          const existingMeta = data.user.user_metadata as
+            | { role?: string; full_name?: string }
+            | undefined
+          if (
+            sessionUser.role !== 'CLIENT' &&
+            (existingMeta?.role !== sessionUser.role ||
+              existingMeta?.full_name !== sessionUser.fullName)
+          ) {
             void supabase.auth.updateUser({
               data: { role: sessionUser.role, full_name: sessionUser.fullName },
             })
