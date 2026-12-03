@@ -63,6 +63,7 @@ import {
   isHrRole,
   isAnyMarketingRole,
   isOperationsManagerRole,
+  isHqRole,
   isTimeclockStaff,
 } from '@/utils/franchiseAccess'
 import { Button } from '@/components/ui/Button'
@@ -114,6 +115,41 @@ const MILESTONE_2M_NAV: NavLeaf = {
   to: '/admin/milestone-2m',
   label: '2M Milestone',
   icon: Flag,
+}
+
+/** Clinic / HQ ops flyout — Branch Orders through Branch Stock (reference: clinic Administration → Operations). */
+const OPERATIONS_NAV_CHILDREN: NavLeaf[] = [
+  {
+    to: '/admin/operations/branch-orders',
+    label: 'Branch Orders',
+    icon: ClipboardList,
+    end: true,
+  },
+  {
+    to: '/admin/operations/franchise-orders',
+    label: 'Franchise Orders',
+    icon: FileText,
+    end: true,
+  },
+  { to: '/admin/operations/waste', label: 'Waste', icon: TriangleAlert, end: true },
+  {
+    to: '/admin/operations/branch-inventory',
+    label: 'New Branch Inventory',
+    icon: Boxes,
+    end: true,
+  },
+  {
+    to: '/admin/catalog/products',
+    label: 'Branch Stock',
+    icon: ShoppingBasket,
+    end: true,
+  },
+]
+
+const OPERATIONS_NAV_ITEM: NavItem = {
+  label: 'Operations',
+  icon: Settings,
+  children: OPERATIONS_NAV_CHILDREN,
 }
 
 const hqNavSectionsBase: NavSection[] = [
@@ -203,31 +239,7 @@ const hqNavSectionsBase: NavSection[] = [
   {
     category: 'Administration',
     items: [
-      {
-        label: 'Operations',
-        icon: Settings,
-        children: [
-          {
-            to: '/admin/operations/branch-orders',
-            label: 'Branch Orders',
-            icon: ClipboardList,
-            end: true,
-          },
-          {
-            to: '/admin/operations/franchise-orders',
-            label: 'Franchise Orders',
-            icon: FileText,
-            end: true,
-          },
-          { to: '/admin/operations/waste', label: 'Waste', icon: TriangleAlert, end: true },
-          {
-            to: '/admin/operations/branch-inventory',
-            label: 'New Branch Inventory',
-            icon: Boxes,
-            end: true,
-          },
-        ],
-      },
+      OPERATIONS_NAV_ITEM,
       {
         label: 'Forms',
         icon: FileText,
@@ -620,37 +632,7 @@ function buildFranchiseOwnerNavSections(
   {
     category: 'Administration',
     items: [
-      {
-        label: 'Operations',
-        icon: Settings,
-        children: [
-          {
-            to: '/admin/operations/branch-orders',
-            label: 'Branch Orders',
-            icon: ClipboardList,
-            end: true,
-          },
-          {
-            to: '/admin/operations/franchise-orders',
-            label: 'Franchise Orders',
-            icon: FileText,
-            end: true,
-          },
-          { to: '/admin/operations/waste', label: 'Waste', icon: TriangleAlert, end: true },
-          {
-            to: '/admin/operations/branch-inventory',
-            label: 'New Branch Inventory',
-            icon: Boxes,
-            end: true,
-          },
-          {
-            to: '/admin/catalog/products',
-            label: 'Branch Stock',
-            icon: ShoppingBasket,
-            end: true,
-          },
-        ],
-      },
+      OPERATIONS_NAV_ITEM,
       {
         label: 'Forms',
         icon: FileText,
@@ -790,37 +772,7 @@ function buildOperationsManagerNavSections(
     {
       category: 'Administration',
       items: [
-        {
-          label: 'Operations',
-          icon: Settings,
-          children: [
-            {
-              to: '/admin/operations/branch-orders',
-              label: 'Branch Orders',
-              icon: ClipboardList,
-              end: true,
-            },
-            {
-              to: '/admin/operations/franchise-orders',
-              label: 'Franchise Orders',
-              icon: FileText,
-              end: true,
-            },
-            { to: '/admin/operations/waste', label: 'Waste', icon: TriangleAlert, end: true },
-            {
-              to: '/admin/catalog/products',
-              label: 'Branch Stock',
-              icon: ShoppingBasket,
-              end: true,
-            },
-            {
-              to: '/admin/operations/branch-inventory',
-              label: 'New Branch Inventory',
-              icon: Boxes,
-              end: true,
-            },
-          ],
-        },
+        OPERATIONS_NAV_ITEM,
         {
           label: 'Forms',
           icon: FileText,
@@ -1074,7 +1026,7 @@ export function AdminSidebar({
         clinics: hrClinics,
       })
     }
-    if (isHrRole(user?.role)) return buildHrNavSections(hrClinics)
+    if (isHrRole(user?.role) && !isHqRole(user?.role)) return buildHrNavSections(hrClinics)
     if (isAnyMarketingRole(user?.role)) return buildMarketingNavSections()
     return buildHqNavSections(hrClinics)
   }, [user, hrClinics, handoffUnread])
