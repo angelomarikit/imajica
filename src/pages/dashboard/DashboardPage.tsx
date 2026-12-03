@@ -44,6 +44,7 @@ import {
 } from '@/services/cashDrawerService'
 import { getExpenses, preloadExpensesFromSupabase, subscribeExpenses } from '@/services/expenseService'
 import {
+  CASH_ON_HAND_ROLLOUT_EPOCH,
   fetchBranchCashCollected,
   fetchBranchCashOnHandState,
   fetchBranchDoctorFeesCashDay,
@@ -947,8 +948,14 @@ function BranchOpsDashboard() {
     const cashDay = cashBusinessDateKey()
     const prior = cashPriorBusinessDateKey(cashDay)
     const [y, m, d] = prior.split('-').map(Number)
-    const fromUtc = new Date(Date.UTC(y, m - 1, d - 14))
-    const fromKey = `${fromUtc.getUTCFullYear()}-${String(fromUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(fromUtc.getUTCDate()).padStart(2, '0')}`
+    // Load at least 90 days (and always back to the Cash on Hand rollout epoch)
+    // so older remittances (e.g. Nov 17) are never dropped from carry math.
+    const fromUtc = new Date(Date.UTC(y, m - 1, d - 90))
+    const ninetyDaysAgo = `${fromUtc.getUTCFullYear()}-${String(fromUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(fromUtc.getUTCDate()).padStart(2, '0')}`
+    const fromKey =
+      CASH_ON_HAND_ROLLOUT_EPOCH < ninetyDaysAgo
+        ? CASH_ON_HAND_ROLLOUT_EPOCH
+        : ninetyDaysAgo
     const scopes = scopeBranchId
       ? [scopeBranchId]
       : [...COMPANY_OWNED_BRANCH_IDS, HQ_CASH_SCOPE]
@@ -1083,6 +1090,11 @@ function BranchOpsDashboard() {
     const priorCashDay = cashPriorBusinessDateKey(cashDay)
 
     async function legacyBranchState(branchId: string): Promise<BranchCashOnHandState | null> {
+      const epochDate = cashOnHandEpochForBranch(branchId)
+      const loopStart = epochDate ?? shiftDateKey(cashDay, -90)
+      // Ensure every cash_drawer_days deduction from loopStart..cashDay is loaded
+      // before summing carry (prevents dropping remittances older than 14 days).
+      await preloadCashDrawer({ scopes: [branchId], from: loopStart, to: cashDay })
       const [cashIn, doctorFees, priorCashIn] = await Promise.all([
         fetchBranchCashCollected({ branchId, cashDay }),
         fetchBranchDoctorFeesCashDay({ branchId, cashDay }),
@@ -1090,8 +1102,6 @@ function BranchOpsDashboard() {
       ])
       if (cashIn == null) return null
       let carry = 0
-      const epochDate = cashOnHandEpochForBranch(branchId)
-      const loopStart = epochDate ?? shiftDateKey(cashDay, -14)
       if (priorCashDay >= loopStart) {
         for (let d = loopStart; d <= priorCashDay; d = shiftDateKey(d, 1)) {
         const [dayCash, dayDoctor] = await Promise.all([
