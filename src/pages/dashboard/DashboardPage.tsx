@@ -24,6 +24,7 @@ import { BRAND } from '@/constants/brand'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranch } from '@/contexts/BranchContext'
 import { useForcedBranchId } from '@/hooks/useEffectiveBranchId'
+import { resolveCashOnHandBranchId } from '@/services/branchService'
 import {
   listAppointments,
   subscribeAppointments,
@@ -34,6 +35,7 @@ import {
   HQ_CASH_SCOPE,
   cashBusinessDateKey,
   cashPriorBusinessDateKey,
+  cashScopeForBranch,
   migrateLocalCashDrawerToSupabase,
   preloadCashDrawer,
   readConfirmedCash,
@@ -41,6 +43,7 @@ import {
   recoverCompanyCashOnHand,
   subscribeCashDrawer,
   writeManualCashDeducted,
+  writeConfirmedCash,
 } from '@/services/cashDrawerService'
 import { getExpenses, preloadExpensesFromSupabase, subscribeExpenses } from '@/services/expenseService'
 import {
@@ -879,6 +882,10 @@ function BranchOpsDashboard() {
     recoveredBranchId ?? forcedBranchId ?? (selectedBranchId === 'all' ? undefined : selectedBranchId)
   const scopeBranchName =
     (scopeBranchId && branches.find((b) => b.id === scopeBranchId)?.name) || user?.branchName || ''
+  const cashBranchId = useMemo(() => {
+    if (!scopeBranchId) return undefined
+    return resolveCashOnHandBranchId(scopeBranchId, scopeBranchName) ?? scopeBranchId
+  }, [scopeBranchId, scopeBranchName])
 
   const initialRange = defaultDashboardRange()
   const [rangeFrom, setRangeFrom] = useState(initialRange.from)
@@ -898,6 +905,9 @@ function BranchOpsDashboard() {
   const [deductOpen, setDeductOpen] = useState(false)
   const [deductAmount, setDeductAmount] = useState('')
   const [deductSaving, setDeductSaving] = useState(false)
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false)
+  const [confirmCloseAmount, setConfirmCloseAmount] = useState('')
+  const [confirmCloseSaving, setConfirmCloseSaving] = useState(false)
   const [recoverOpen, setRecoverOpen] = useState(false)
   const [recoverSaving, setRecoverSaving] = useState(false)
   const [recoverAmounts, setRecoverAmounts] = useState<Record<string, string>>({
@@ -961,13 +971,13 @@ function BranchOpsDashboard() {
       CASH_ON_HAND_ROLLOUT_EPOCH < ninetyDaysAgo
         ? CASH_ON_HAND_ROLLOUT_EPOCH
         : ninetyDaysAgo
-    const scopes = scopeBranchId
-      ? [scopeBranchId]
+    const scopes = cashBranchId
+      ? [cashBranchId]
       : [...COMPANY_OWNED_BRANCH_IDS, HQ_CASH_SCOPE]
     void preloadCashDrawer({ scopes, from: fromKey, to: cashDay })
       .then(() => migrateLocalCashDrawerToSupabase())
       .then(() => setCashTick((n) => n + 1))
-  }, [scopeBranchId])
+  }, [scopeBranchId, cashBranchId])
 
   // Refresh Cash on Hand when the 8:00 AM Manila business day flips.
   useEffect(() => {
@@ -1085,7 +1095,7 @@ function BranchOpsDashboard() {
   /** HQ All Branches = San Mateo + Pasig + Cainta + Lipa combined. Single clinic = that drawer. */
   const companyCashScopes = COMPANY_OWNED_BRANCH_IDS
   const showCompanyCashOnHand = hqView && !scopeBranchId
-  const cashScope = scopeBranchId ?? 'all'
+  const cashScope = cashBranchId ?? 'all'
   const todayKey = manilaDateKey()
   const now = useMemo(() => new Date(), [todayKey])
 
@@ -1164,6 +1174,10 @@ function BranchOpsDashboard() {
         cashOnHandEpoch: cashOnHandEpochForBranch(branchId),
         priorDayDoctorFees: 0,
         priorDayExpenseCashOut: 0,
+        priorDayEnding: beginning,
+        priorDayConfirmedEnding: null,
+        priorDayComputedEnding: beginning,
+        carryReconcileGap: 0,
       }
     }
 
@@ -1185,19 +1199,19 @@ function BranchOpsDashboard() {
     }
 
     setOrgCashState(null)
-    if (!scopeBranchId) {
+    if (!cashBranchId) {
       setBranchCashState(null)
       return
     }
 
     void (async () => {
-      const state = await fetchBranchCashOnHandState({ branchId: scopeBranchId, cashDay })
+      const state = await fetchBranchCashOnHandState({ branchId: cashBranchId, cashDay })
       if (cancelled) return
       if (state) {
         setBranchCashState(state)
         return
       }
-      const legacy = await legacyBranchState(scopeBranchId)
+      const legacy = await legacyBranchState(cashBranchId)
       if (!cancelled) setBranchCashState(legacy)
     })()
 
@@ -1207,6 +1221,7 @@ function BranchOpsDashboard() {
   }, [
     showCompanyCashOnHand,
     scopeBranchId,
+    cashBranchId,
     todayKey,
     cashTick,
     expenses,
@@ -1464,6 +1479,10 @@ function BranchOpsDashboard() {
         priorDayComputedCash,
         priorDayDoctorFees,
         priorDayExpenseCashOut,
+        priorDayEnding: beginning,
+        priorDayConfirmedEnding: null as number | null,
+        priorDayComputedEnding: 0,
+        carryReconcileGap: 0,
         cashOnHandEpoch: null as string | null,
         branchEndings,
       }
@@ -1503,6 +1522,10 @@ function BranchOpsDashboard() {
         priorDayComputedCash,
         priorDayDoctorFees: branchCashState.priorDayDoctorFees,
         priorDayExpenseCashOut: branchCashState.priorDayExpenseCashOut,
+        priorDayEnding: branchCashState.priorDayEnding,
+        priorDayConfirmedEnding: branchCashState.priorDayConfirmedEnding,
+        priorDayComputedEnding: branchCashState.priorDayComputedEnding,
+        carryReconcileGap: branchCashState.carryReconcileGap,
         cashOnHandEpoch: branchCashState.cashOnHandEpoch,
         branchEndings: {} as Record<string, number>,
       }
@@ -1527,6 +1550,10 @@ function BranchOpsDashboard() {
       priorDayComputedCash: 0,
       priorDayDoctorFees: 0,
       priorDayExpenseCashOut: 0,
+      priorDayEnding: 0,
+      priorDayConfirmedEnding: null as number | null,
+      priorDayComputedEnding: 0,
+      carryReconcileGap: 0,
       cashOnHandEpoch: null as string | null,
       branchEndings: {} as Record<string, number>,
     }
@@ -1594,6 +1621,41 @@ function BranchOpsDashboard() {
   function openDeductCash() {
     setDeductAmount('')
     setDeductOpen(true)
+  }
+
+  function openConfirmPriorClose() {
+    const suggested =
+      cash.priorDayComputedEnding > 0
+        ? cash.priorDayComputedEnding
+        : cash.beginning
+    setConfirmCloseAmount(String(suggested || ''))
+    setConfirmCloseOpen(true)
+  }
+
+  async function submitConfirmPriorClose() {
+    const amount = Number(String(confirmCloseAmount).replace(/[^\d.]/g, ''))
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast.error('Enter the official closing cash for the prior business day')
+      return
+    }
+    if (!cashBranchId) return
+    setConfirmCloseSaving(true)
+    try {
+      await writeConfirmedCash(
+        cashScopeForBranch(cashBranchId, scopeBranchName),
+        cash.priorCashDay,
+        amount,
+      )
+      setCashTick((n) => n + 1)
+      setConfirmCloseOpen(false)
+      toast.success('Prior day COH saved', {
+        description: `${formatCashDayLabel(cash.priorCashDay)} closing ${formatPesoExact(amount)} is now today’s carried over balance.`,
+      })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save closing balance')
+    } finally {
+      setConfirmCloseSaving(false)
+    }
   }
 
   function openRecoverCash() {
@@ -1750,6 +1812,37 @@ function BranchOpsDashboard() {
           />
           <span className="mt-1.5 block text-xs text-slate-500">
             Available in drawer: {formatPesoExact(cash.ending)}
+          </span>
+        </label>
+      </Dialog>
+
+      <Dialog
+        open={confirmCloseOpen}
+        onClose={() => {
+          if (confirmCloseSaving) return
+          setConfirmCloseOpen(false)
+        }}
+        title="Confirm prior day COH"
+        description={`Official physical cash left in the drawer at the end of ${formatCashDayLabel(cash.priorCashDay)} (after deduct cash / expenses / doctor payouts). Use your worksheet total when it already matches the real till.`}
+        confirmLabel={confirmCloseSaving ? 'Saving…' : 'Save closing balance'}
+        onConfirm={submitConfirmPriorClose}
+      >
+        <label className="block text-sm">
+          <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
+            Closing cash (₱) — {formatCashDayLabel(cash.priorCashDay)}
+          </span>
+          <input
+            type="text"
+            inputMode="decimal"
+            autoFocus
+            className="h-11 w-full rounded-[10px] border border-border bg-white px-3 text-sm text-[#073D2C] outline-none focus:border-emerald-800/40 focus:ring-2 focus:ring-emerald-900/10"
+            placeholder="0.00"
+            value={confirmCloseAmount}
+            onChange={(e) => setConfirmCloseAmount(e.target.value)}
+          />
+          <span className="mt-1.5 block text-xs text-slate-500">
+            System computed close (before override):{' '}
+            {formatPesoExact(cash.priorDayComputedEnding || cash.beginning)}
           </span>
         </label>
       </Dialog>
@@ -2090,6 +2183,37 @@ function BranchOpsDashboard() {
                   {cashCarriedOverCaption(cash)}
                 </p>
               ) : null}
+              {cash.cashReady && !cash.companyCombined ? (
+                <p className="mt-2 text-[10px] leading-snug text-slate-600">
+                  Prior day ({formatCashDayLabel(cash.priorCashDay)}): cash{' '}
+                  {formatPesoExact(cash.priorDayComputedCash)}
+                  {cash.priorDayDoctorFees > 0 ? (
+                    <>
+                      {' '}
+                      · doctor cash payout −{formatPesoExact(cash.priorDayDoctorFees)}
+                    </>
+                  ) : null}
+                  {cash.priorDayExpenseCashOut > 0 ? (
+                    <>
+                      {' '}
+                      · expenses −{formatPesoExact(cash.priorDayExpenseCashOut)}
+                    </>
+                  ) : null}
+                  {cash.priorDayConfirmedEnding != null && cash.priorDayConfirmedEnding > 0 ? (
+                    <>
+                      {' '}
+                      · official close {formatPesoExact(cash.priorDayConfirmedEnding)}
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+              {cash.cashReady && !cash.companyCombined && cash.priorDayDoctorFees > 0 ? (
+                <p className="mt-1 text-[10px] leading-snug text-amber-800/90">
+                  If your worksheet COH is higher, subtract prior-day doctor cash fees above — or
+                  lock the worksheet total with{' '}
+                  <span className="font-semibold">Confirm prior day COH</span>.
+                </p>
+              ) : null}
             </div>
             <div className="rounded-xl bg-emerald-50 px-3.5 py-3 ring-1 ring-emerald-100">
               <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-800/70">
@@ -2111,6 +2235,15 @@ function BranchOpsDashboard() {
           <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
             Physical cash tenders only — not card, GCash, or clinic net sales.
           </p>
+          {cash.cashReady &&
+          !cash.companyCombined &&
+          cash.cashIn === 0 &&
+          metrics.dailySales > 0 ? (
+            <p className="mt-1.5 text-[10px] leading-snug text-sky-800/90">
+              Today&apos;s clinic sales include non-cash payments — COH only increases when a
+              sale is paid with <span className="font-semibold">Cash</span> at checkout.
+            </p>
+          ) : null}
           {cash.cashReady ? (
             <div className="mt-3 rounded-xl border border-amber-100/90 bg-amber-50/40 px-3.5 py-3">
               <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-900/80">
@@ -2174,7 +2307,7 @@ function BranchOpsDashboard() {
                 Deduct Cash
               </Button>
             ) : null}
-            {scopeBranchId ? (
+            {cashBranchId ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -2184,7 +2317,7 @@ function BranchOpsDashboard() {
                   setCashLedgerLoading(true)
                   try {
                     const data = await fetchBranchCashOnHandLedger({
-                      branchId: scopeBranchId,
+                      branchId: cashBranchId,
                       toDay: cashBusinessDateKey(),
                     })
                     setCashLedger(data)
@@ -2194,6 +2327,16 @@ function BranchOpsDashboard() {
                 }}
               >
                 Cash Ledger
+              </Button>
+            ) : null}
+            {cashBranchId && (branchOwner || hqView) ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="rounded-xl"
+                onClick={openConfirmPriorClose}
+              >
+                Confirm prior day COH
               </Button>
             ) : null}
             {cash.companyCombined ? (

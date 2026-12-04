@@ -261,6 +261,26 @@ const CANONICAL_CLINIC_IDS = new Set<string>([
 ])
 
 /** Resolve a clinic branch UUID for Supabase writes (id, code, alias, or name). */
+/**
+ * Canonical clinic UUID for Cash on Hand (drawer scope + RPC).
+ * Lipa tablets often have a duplicate local branch id — drawer rows must use BR04 seed id.
+ */
+export function resolveCashOnHandBranchId(
+  branchId: string | null | undefined,
+  branchName?: string | null,
+): string | null {
+  if (!branchId) return null
+  const byLabel = canonicalClinicIdForName(branchName)
+  if (byLabel) return byLabel
+  if (CANONICAL_CLINIC_IDS.has(branchId)) return branchId
+  const named = getBranches().find((b) => b.id === branchId)
+  const byStoredName = canonicalClinicIdForName(named?.name)
+  if (byStoredName) return byStoredName
+  const resolved = resolveClinicBranchId(branchId)
+  if (resolved && CANONICAL_CLINIC_IDS.has(resolved)) return resolved
+  return resolved || branchId
+}
+
 export function resolveClinicBranchId(
   branchIdOrName: string | null | undefined,
 ): string | null {

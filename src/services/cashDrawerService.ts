@@ -3,6 +3,7 @@
  * localStorage is only a one-time migrate + offline mirror.
  */
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
+import { resolveCashOnHandBranchId } from '@/services/branchService'
 import { isUuid } from '@/utils/uuid'
 
 const CHANGE = 'imajica:cash-drawer-changed'
@@ -167,9 +168,13 @@ function mapDbRow(row: {
   }
 }
 
-/** Scope id for drawer keys — branch id or org-wide `all`. */
-export function cashScopeForBranch(branchId?: string | null): string {
-  return branchId || HQ_CASH_SCOPE
+/** Scope id for drawer keys — canonical branch uuid or org-wide `all`. */
+export function cashScopeForBranch(
+  branchId?: string | null,
+  branchName?: string | null,
+): string {
+  if (!branchId) return HQ_CASH_SCOPE
+  return resolveCashOnHandBranchId(branchId, branchName) ?? branchId
 }
 
 function branchIdForScope(scope: string): string | null {

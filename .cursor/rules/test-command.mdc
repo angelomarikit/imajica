@@ -1,0 +1,21 @@
+---
+description: When the user says "test" (e.g. test this, run test), invoke the three-role review triad in order
+alwaysApply: true
+---
+
+# Test command — triad review
+
+When the user’s message is clearly asking for a **test** review (e.g. **test**, **test this**, **run test on …**), do **not** only implement. First (or in the same turn, before finalizing risky changes) run **three sequential reviews**, each from the role file below. Label each section in the reply:
+
+1. **Senior Developer** — follow `.cursor/rules/test-senior-developer.mdc`
+2. **Database Expert** — follow `.cursor/rules/test-database-expert.mdc`
+3. **QA** — follow `.cursor/rules/test-qa.mdc`
+
+For each role, output:
+
+- **Opinion** — risks, gaps, or agreement (2–5 bullets)
+- **Actions** — concrete next steps that role should take (checklist)
+
+Then add a short **Synthesis** — what to ship, what to migrate, what to verify manually.
+
+If the user did **not** ask for test, ignore this file.

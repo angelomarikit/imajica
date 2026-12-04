@@ -400,6 +400,10 @@ export type BranchCashOnHandState = {
   priorDayComputedCash: number
   priorDayDoctorFees: number
   priorDayExpenseCashOut: number
+  priorDayEnding: number
+  priorDayConfirmedEnding: number | null
+  priorDayComputedEnding: number
+  carryReconcileGap: number
   cashOnHandEpoch: string | null
 }
 
@@ -457,6 +461,13 @@ function mapBranchCashOnHandState(raw: Record<string, unknown>): BranchCashOnHan
     priorDayComputedCash: num(raw.prior_day_computed_cash),
     priorDayDoctorFees: num(raw.prior_day_doctor_fees),
     priorDayExpenseCashOut: num(raw.prior_day_expense_cash_out),
+    priorDayEnding: num(raw.prior_day_ending ?? raw.beginning),
+    priorDayConfirmedEnding:
+      raw.prior_day_confirmed_ending != null && raw.prior_day_confirmed_ending !== ''
+        ? num(raw.prior_day_confirmed_ending)
+        : null,
+    priorDayComputedEnding: num(raw.prior_day_computed_ending),
+    carryReconcileGap: num(raw.carry_reconcile_gap),
     cashOnHandEpoch: raw.cash_on_hand_epoch
       ? String(raw.cash_on_hand_epoch).slice(0, 10)
       : null,
