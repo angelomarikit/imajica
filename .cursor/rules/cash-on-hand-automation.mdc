@@ -1,0 +1,47 @@
+---
+description: Cash on Hand — automated till rules (no worksheet confirm for clinics). Read before changing COH, payments, or dashboard money cards.
+alwaysApply: false
+---
+
+# Cash on Hand — automated till (target architecture)
+
+## Staff definition (only rule that matters)
+
+**COH = yesterday’s automated ending + cash paid by clients today − doctor fee (cash) − expenses (deduct drawer) − deduct cash (bank/remittance/refund logged in app).**
+
+No routine physical count. HQ may **correct** a day only via `cash_till_day_adjustments` (audit), not clinic “confirm close.”
+
+## Why discrepancies happened (root causes)
+
+1. **Compared wrong cards** — Payment Summary / Actual Sales ≠ COH.
+2. **Recomputed on every page load** with shifting client fallback and duplicate branch UUIDs.
+3. **Optional “confirm close”** fought automated carry.
+4. **Outflows only in notebook** — bank/remittance/refund not in **Deduct Cash** or refunded payment status.
+5. **Payment method** — sale not recorded as **Cash** when client paid cash.
+6. **Doctor cash fee** subtracted in SQL but not on paper.
+
+## Implementation map
+
+| Piece | Location |
+|-------|----------|
+| Materialized days | `cash_till_days` |
+| Rebuild | `refresh_cash_till_days(branch, from, to)` |
+| Dashboard read | `branch_cash_on_hand_state` → refresh through today, read rows |
+| Audit ledger | `branch_cash_on_hand_ledger` → same rows |
+| Manual outflow | `cash_drawer_days.manual_deducted` only |
+| Branch id | `cash_on_hand_branch_id()` canonical UUID |
+| UI | Till math lines = row fields; no clinic confirm button |
+
+## Execution phases
+
+1. **Ship** `20261205000127_cash_till_days_automated.sql` — single automated path.
+2. **Remove** client `legacyBranchState` COH fallback; show error + retry.
+3. **Sales** — cash refunds set `payment_status = refunded`; optional auto-increment `manual_deducted` when refund workflow exists.
+4. **Triggers** (optional) — `refresh_cash_till_days` on payment/expense change for affected branch+day.
+5. **HQ** — variance report: days where adjustment ≠ 0.
+
+## Do not
+
+- Use `confirmed_ending` for clinic carry forward (legacy column; HQ recovery only).
+- Put till math in React loops.
+- Scope `cash_drawer_days` without canonical branch id.

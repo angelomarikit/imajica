@@ -2209,9 +2209,8 @@ function BranchOpsDashboard() {
               ) : null}
               {cash.cashReady && !cash.companyCombined && cash.priorDayDoctorFees > 0 ? (
                 <p className="mt-1 text-[10px] leading-snug text-amber-800/90">
-                  If your worksheet COH is higher, subtract prior-day doctor cash fees above — or
-                  lock the worksheet total with{' '}
-                  <span className="font-semibold">Confirm prior day COH</span>.
+                  Doctor cash fees are deducted automatically from physical cash (see prior day
+                  above).
                 </p>
               ) : null}
             </div>
@@ -2329,14 +2328,14 @@ function BranchOpsDashboard() {
                 Cash Ledger
               </Button>
             ) : null}
-            {cashBranchId && (branchOwner || hqView) ? (
+            {cashBranchId && hqView && !branchOwner ? (
               <Button
                 type="button"
                 variant="secondary"
                 className="rounded-xl"
                 onClick={openConfirmPriorClose}
               >
-                Confirm prior day COH
+                HQ: lock prior day COH
               </Button>
             ) : null}
             {cash.companyCombined ? (
