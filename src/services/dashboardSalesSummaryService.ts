@@ -193,13 +193,14 @@ export async function fetchBranchDashboardSalesSummary(input: {
 
   // If the server itself says the JWT is expired / missing, refresh once and retry.
   if (first.status === 'error' && /session expired|jwt expired|invalid jwt|401/i.test(first.message)) {
+    const firstMsg = first.message
     try {
       await requireSupabaseSession()
       first = await callBranchDashboardSalesSummary(input)
     } catch {
       return {
         status: 'error',
-        message: 'Session expired. Sign out and sign in again, then click Retry.',
+        message: `Session expired (${firstMsg}). Check that this PC's date/time is set to automatic, sign out and sign in again, then click Retry.`,
       }
     }
   }

@@ -212,6 +212,70 @@ export function safeLocalRemoveItem(key: string): void {
 }
 
 const memoryAuthFallback = new Map<string, string>()
+const normalizedExpiryByToken = new Map<string, number>()
+
+function decodeJwtTimes(token: string): { iat: number; exp: number } | null {
+  try {
+    const parts = token.split('.')
+    if (parts.length < 2) return null
+    const b64 = parts[1]!.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4)
+    const json = atob(padded)
+    const payload = JSON.parse(json) as { iat?: unknown; exp?: unknown }
+    const iat = typeof payload.iat === 'number' ? payload.iat : null
+    const exp = typeof payload.exp === 'number' ? payload.exp : null
+    if (!iat || !exp || exp <= iat) return null
+    return { iat, exp }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Clinic PCs with a wrong Windows clock or wrong timezone (ahead or behind real UTC)
+ * break @supabase/auth-js internally because GoTrueClient compares `session.expires_at`
+ * (server UTC) against `Date.now()` (local PC clock):
+ *   - Clock AHEAD: GoTrue thinks brand-new JWTs are already expired -> refresh storm -> 429 / session null.
+ *   - Clock BEHIND: GoTrue thinks JWTs have +24h left -> never auto-refreshes -> sends expired JWT.
+ * Re-anchor `expires_at` to the local clock using the JWT's real lifetime (`exp - iat`)
+ * whenever clock skew exceeds 3 minutes.
+ */
+function normalizeAuthSessionClockSkew(key: string, raw: string): string {
+  if (!key.startsWith('sb-') || !key.includes('auth-token')) return raw
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const token = typeof parsed?.access_token === 'string' ? parsed.access_token : ''
+    if (!token) return raw
+
+    const times = decodeJwtTimes(token)
+    if (!times) return raw
+
+    const ttl = times.exp - times.iat // typically 3600s
+    const nowSec = Math.floor(Date.now() / 1000)
+    const cached = normalizedExpiryByToken.get(token)
+    if (cached) {
+      if (parsed.expires_at === cached) return raw
+      return JSON.stringify({ ...parsed, expires_at: cached })
+    }
+
+    // If local clock is ahead (token looks nearly/already expired right when saved)
+    // OR behind (token looks valid for longer than its real TTL + 3 min):
+    const rawRemaining = times.exp - nowSec
+    const clockSkewed = rawRemaining < 180 || rawRemaining > ttl + 180
+    if (!clockSkewed) return raw
+
+    const adjustedExpiresAt = nowSec + Math.max(300, ttl - 60)
+    normalizedExpiryByToken.set(token, adjustedExpiresAt)
+    // Keep map tiny
+    if (normalizedExpiryByToken.size > 10) {
+      const firstKey = normalizedExpiryByToken.keys().next().value
+      if (firstKey) normalizedExpiryByToken.delete(firstKey)
+    }
+    return JSON.stringify({ ...parsed, expires_at: adjustedExpiresAt })
+  } catch {
+    return raw
+  }
+}
 
 function localStorageUsable(): boolean {
   try {
@@ -221,7 +285,7 @@ function localStorageUsable(): boolean {
   }
 }
 
-/** Storage adapter for @supabase/supabase-js — protects auth tokens under quota pressure. */
+/** Storage adapter for @supabase/supabase-js — protects auth tokens under quota pressure & clock skew. */
 export function createSupabaseAuthStorage(): {
   getItem: (key: string) => string | null
   setItem: (key: string, value: string) => void
@@ -231,7 +295,8 @@ export function createSupabaseAuthStorage(): {
     return {
       getItem: (key) => memoryAuthFallback.get(key) ?? null,
       setItem: (key, value) => {
-        memoryAuthFallback.set(key, value)
+        const normalized = normalizeAuthSessionClockSkew(key, value)
+        memoryAuthFallback.set(key, normalized)
       },
       removeItem: (key) => {
         memoryAuthFallback.delete(key)
@@ -245,14 +310,15 @@ export function createSupabaseAuthStorage(): {
       return memoryAuthFallback.get(key) ?? null
     },
     setItem: (key, value) => {
+      const normalized = normalizeAuthSessionClockSkew(key, value)
       // Always keep an in-memory copy so Incognito / blocked storage / full quota
       // can never wipe an active JWT mid-session.
-      memoryAuthFallback.set(key, value)
-      const ok = safeLocalSetItem(key, value)
+      memoryAuthFallback.set(key, normalized)
+      const ok = safeLocalSetItem(key, normalized)
       if (!ok) {
         // Last resort: wipe clinic caches again and try once more for auth only
         reclaimAggressivelyForAuthWrite(key)
-        const retry = safeLocalSetItem(key, value)
+        const retry = safeLocalSetItem(key, normalized)
         if (!retry) {
           console.warn('[storage] auth token write still failed for', key, '(using in-memory fallback)')
         }
