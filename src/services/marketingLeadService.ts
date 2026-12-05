@@ -1,5 +1,9 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 import { getBranches } from '@/services/branchService'
+import {
+  markSupabaseOp,
+  shouldThrottleSupabaseOp,
+} from '@/utils/supabaseLoadThrottle'
 
 const KEY = 'imajica_marketing_leads'
 const CHANGE = 'imajica:marketing-leads-changed'
@@ -106,6 +110,7 @@ type Row = {
 }
 
 function emit() {
+  marketingLeadsCache = null
   window.dispatchEvent(new Event(CHANGE))
 }
 
@@ -265,26 +270,82 @@ export function subscribeMarketingLeads(listener: () => void) {
   return () => window.removeEventListener(CHANGE, listener)
 }
 
-export async function listMarketingLeads(): Promise<MarketingLead[]> {
+const LEAD_ROW_SELECT =
+  'id, full_name, phone, email, branch_id, source, funnel_stage, notes, sale_amount, client_id, appointment_id, handoff_status, handoff_note, handoff_sent_at, handoff_seen_at, handoff_resolved_at, created_at, updated_at'
+
+const MARKETING_LEADS_CACHE_MS = 5 * 60_000
+let marketingLeadsCache: { at: number; rows: MarketingLead[] } | null = null
+
+export async function listMarketingLeads(options?: { force?: boolean }): Promise<MarketingLead[]> {
+  if (
+    !options?.force &&
+    marketingLeadsCache &&
+    Date.now() - marketingLeadsCache.at < MARKETING_LEADS_CACHE_MS
+  ) {
+    return marketingLeadsCache.rows
+  }
   if (isSupabaseConfigured && supabase) {
+    const throttleKey = 'marketing-leads:all'
+    if (!options?.force && shouldThrottleSupabaseOp(throttleKey, MARKETING_LEADS_CACHE_MS)) {
+      if (marketingLeadsCache) return marketingLeadsCache.rows
+    }
+    markSupabaseOp(throttleKey)
     const { data, error } = await supabase
       .from('marketing_leads')
-      .select('*')
+      .select(LEAD_ROW_SELECT)
       .order('created_at', { ascending: false })
-      .limit(5000)
+      .limit(2000)
     if (error) throw new Error(error.message)
-    return (data as Row[]).map(mapRow)
+    const rows = (data as Row[]).map(mapRow)
+    marketingLeadsCache = { at: Date.now(), rows }
+    return rows
   }
   return readLocal()
 }
 
-/** Clinic inbox — leads Marketing sent to a branch */
+/** Clinic inbox — leads Marketing sent to a branch (indexed filter, not full-table download). */
 export async function listMarketingHandoffs(branchId?: string | null): Promise<MarketingLead[]> {
+  if (isSupabaseConfigured && supabase) {
+    let query = supabase
+      .from('marketing_leads')
+      .select(LEAD_ROW_SELECT)
+      .not('handoff_status', 'is', null)
+      .not('branch_id', 'is', null)
+      .order('handoff_sent_at', { ascending: false, nullsFirst: false })
+      .limit(250)
+    if (branchId && branchId !== 'all') {
+      query = query.eq('branch_id', branchId)
+    }
+    const { data, error } = await query
+    if (error) throw new Error(error.message)
+    return (data as Row[]).map(mapRow)
+  }
   const all = await listMarketingLeads()
   return all
     .filter((l) => l.handoffStatus != null && l.branchId)
     .filter((l) => !branchId || branchId === 'all' || l.branchId === branchId)
     .sort((a, b) => (b.handoffSentAt ?? b.updatedAt).localeCompare(a.handoffSentAt ?? a.updatedAt))
+}
+
+/** Sidebar/header badge — count only (uses marketing_leads_handoff_branch_idx). */
+export async function fetchMarketingHandoffUnreadCount(
+  branchId?: string | null,
+): Promise<number> {
+  if (!isSupabaseConfigured || !supabase) return 0
+  let query = supabase
+    .from('marketing_leads')
+    .select('id', { count: 'exact', head: true })
+    .eq('handoff_status', 'sent')
+    .not('branch_id', 'is', null)
+  if (branchId && branchId !== 'all') {
+    query = query.eq('branch_id', branchId)
+  }
+  const { count, error } = await query
+  if (error) {
+    console.warn('[marketing] handoff unread count failed', error.message)
+    return 0
+  }
+  return count ?? 0
 }
 
 export function countUnreadHandoffs(leads: MarketingLead[], branchId?: string | null): number {

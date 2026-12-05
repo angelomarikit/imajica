@@ -50,7 +50,7 @@ export function TodaysBookingPanel({
         }),
       )
     }
-    void preloadSalesData({ branchId, force: false }).then(refresh)
+    void preloadSalesData({ branchId, force: false, lookbackDays: 21 }).then(refresh)
     refresh()
     return subscribeSalesData(refresh)
   }, [branchId, mode])

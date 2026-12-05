@@ -564,12 +564,17 @@ const REMOTE_SALES_CLIENT_SELECT: string =
 type RemoteSaleItem = NonNullable<RemoteSaleRow['sale_items']>[number]
 type RemotePayment = NonNullable<RemoteSaleRow['payments']>[number]
 
+/** Keep Rest `in.(uuid,…)` batches small — large lists + RLS caused 57014 in production logs. */
+export const SALE_PAYMENTS_CHUNK_SIZE = 25
+
+const SALE_HYDRATE_HEADER_BATCH = 60
+
 async function fetchSaleItemsBySaleIds(
   saleIds: string[],
 ): Promise<Map<string, RemoteSaleItem[]>> {
   const out = new Map<string, RemoteSaleItem[]>()
   if (!supabase || !saleIds.length) return out
-  const chunkSize = 50
+  const chunkSize = SALE_PAYMENTS_CHUNK_SIZE
   for (let i = 0; i < saleIds.length; i += chunkSize) {
     const chunk = saleIds.slice(i, i + chunkSize)
     const { data, error } = await supabase
@@ -596,7 +601,7 @@ async function fetchPaymentsBySaleIds(
 ): Promise<Map<string, RemotePayment[]>> {
   const out = new Map<string, RemotePayment[]>()
   if (!supabase || !saleIds.length) return out
-  const chunkSize = 50
+  const chunkSize = SALE_PAYMENTS_CHUNK_SIZE
   for (let i = 0; i < saleIds.length; i += chunkSize) {
     const chunk = saleIds.slice(i, i + chunkSize)
     const { data, error } = await supabase
@@ -624,7 +629,7 @@ async function fetchClientNamesByIds(clientIds: string[]): Promise<Map<string, s
   const out = new Map<string, string>()
   if (!supabase || !clientIds.length) return out
   const unique = [...new Set(clientIds.filter(Boolean))]
-  const chunkSize = 200
+  const chunkSize = 80
   for (let i = 0; i < unique.length; i += chunkSize) {
     const chunk = unique.slice(i, i + chunkSize)
     const { data, error } = await supabase.from('clients').select('id, full_name').in('id', chunk)
@@ -651,26 +656,31 @@ type SaleHeaderRow = Omit<RemoteSaleRow, 'sale_items' | 'payments' | 'clients' |
 
 async function hydrateSaleHeaders(headers: SaleHeaderRow[]): Promise<Sale[]> {
   if (!headers.length) return []
-  const saleIds = headers.map((h) => h.id)
-  const clientIds = headers
-    .map((h) => h.client_id)
-    .filter((id): id is string => Boolean(id))
-  const [itemsBySale, paysBySale, clientNames] = await Promise.all([
-    fetchSaleItemsBySaleIds(saleIds),
-    fetchPaymentsBySaleIds(saleIds),
-    fetchClientNamesByIds(clientIds),
-  ])
-  const all: RemoteSaleRow[] = headers.map((h) => ({
-    ...h,
-    sale_items: itemsBySale.get(h.id) ?? null,
-    payments: paysBySale.get(h.id) ?? null,
-    clients:
-      h.client_id && clientNames.has(h.client_id)
-        ? { full_name: clientNames.get(h.client_id)! }
-        : null,
-    branches: null,
-  }))
-  return mapRemoteSales(all)
+  const mapped: Sale[] = []
+  for (let i = 0; i < headers.length; i += SALE_HYDRATE_HEADER_BATCH) {
+    const slice = headers.slice(i, i + SALE_HYDRATE_HEADER_BATCH)
+    const saleIds = slice.map((h) => h.id)
+    const clientIds = slice
+      .map((h) => h.client_id)
+      .filter((id): id is string => Boolean(id))
+    const [itemsBySale, paysBySale, clientNames] = await Promise.all([
+      fetchSaleItemsBySaleIds(saleIds),
+      fetchPaymentsBySaleIds(saleIds),
+      fetchClientNamesByIds(clientIds),
+    ])
+    const all: RemoteSaleRow[] = slice.map((h) => ({
+      ...h,
+      sale_items: itemsBySale.get(h.id) ?? null,
+      payments: paysBySale.get(h.id) ?? null,
+      clients:
+        h.client_id && clientNames.has(h.client_id)
+          ? { full_name: clientNames.get(h.client_id)! }
+          : null,
+      branches: null,
+    }))
+    mapped.push(...mapRemoteSales(all))
+  }
+  return mapped
 }
 
 /**
@@ -895,7 +905,7 @@ export async function ensureClientRemoteSales(
  * After first load, later callers return immediately (no re-download on every page).
  */
 /** Default warm-cache window for booking / commissions (Manila calendar days). */
-export const OPS_SALES_LOOKBACK_DAYS = 90
+export const OPS_SALES_LOOKBACK_DAYS = 45
 
 /** Dashboard warm-cache only — fewer sales/payments batches under load. */
 export const DASHBOARD_SALES_LOOKBACK_DAYS = 30

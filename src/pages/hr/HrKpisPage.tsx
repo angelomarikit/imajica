@@ -103,7 +103,7 @@ export function HrKpisPage() {
   )
 
   useEffect(() => {
-    void preloadSalesData().then(() => setTick((n) => n + 1))
+    void preloadSalesData({ lookbackDays: 90 }).then(() => setTick((n) => n + 1))
     void preloadPlanBIncentives().then(() => setTick((n) => n + 1))
     void preloadAccessUsers().then(() => setTick((n) => n + 1))
     const unsubSales = subscribeSalesData(() => setTick((n) => n + 1))

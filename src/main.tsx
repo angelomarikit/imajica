@@ -20,6 +20,11 @@ try {
   /* ignore */
 }
 
+declare const __IMAJICA_BUILD_ID__: string
+if (import.meta.env.PROD) {
+  console.info('[Imajica] build', __IMAJICA_BUILD_ID__)
+}
+
 /**
  * After a Vercel deploy, tablets left open still reference old hashed chunks.
  * Reload once so Place Order / Save Customer never die on "Failed to fetch

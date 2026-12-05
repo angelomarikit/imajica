@@ -282,7 +282,7 @@ export function AttendancePayrollPage({
   }, [from, to, branchKey])
 
   useEffect(() => {
-    void preloadSalesData().then(() => setSalesTick((n) => n + 1))
+    void preloadSalesData({ lookbackDays: 31 }).then(() => setSalesTick((n) => n + 1))
     void preloadPlanBIncentives().then(() => setSalesTick((n) => n + 1))
     void preloadPayslips()
     void preloadAccessUsers().then(() => setSalesTick((n) => n + 1))
@@ -762,7 +762,7 @@ function HrPayslipPreview({
   }, [])
 
   useEffect(() => {
-    void preloadSalesData().then(() => setSalesTick((n) => n + 1))
+    void preloadSalesData({ lookbackDays: 31 }).then(() => setSalesTick((n) => n + 1))
     void preloadPlanBIncentives().then(() => setSalesTick((n) => n + 1))
     void preloadAccessUsers().then(() => setSalesTick((n) => n + 1))
     const unsubSales = subscribeSalesData(() => setSalesTick((n) => n + 1))

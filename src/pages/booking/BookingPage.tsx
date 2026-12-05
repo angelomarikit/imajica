@@ -280,7 +280,13 @@ export function BookingPage() {
     setDiscountMode('none')
     setInvoiceId(makeInvoiceId())
     setTab('today')
-    void refreshOpsSales({ branchId: bookingListBranchId, force: true })
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+    void refreshOpsSales({ branchId: bookingListBranchId, from: today, to: today, force: true })
   }
 
   const clock = now.toLocaleString('en-US', {

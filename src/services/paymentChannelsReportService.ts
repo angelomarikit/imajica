@@ -235,7 +235,7 @@ async function fetchPaymentChannelsClientDirect(input: {
   const paidBySale = new Map<string, number>()
   const saleIds = headers.map((h) => h.id)
 
-  const chunkSize = 200
+  const chunkSize = 25
   for (let i = 0; i < saleIds.length; i += chunkSize) {
     const chunk = saleIds.slice(i, i + chunkSize)
     const { data, error } = await supabase!

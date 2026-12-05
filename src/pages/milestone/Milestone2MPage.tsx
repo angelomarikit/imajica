@@ -118,7 +118,7 @@ export function Milestone2MPage() {
 
   useEffect(() => {
     let cancelled = false
-    void Promise.all([preloadSalesData(), preloadAccessUsers()]).then(() => {
+    void Promise.all([preloadSalesData({ lookbackDays: 90 }), preloadAccessUsers()]).then(() => {
       if (!cancelled) {
         setTick((n) => n + 1)
         setLoading(false)
