@@ -893,16 +893,31 @@ export async function ensureClientRemoteSales(
  * Never loads the old XLSX JSON dump or Migration history.
  * After first load, later callers return immediately (no re-download on every page).
  */
+/** Default warm-cache window for booking / commissions (Manila calendar days). */
+export const OPS_SALES_LOOKBACK_DAYS = 90
+
+/** Dashboard warm-cache only — fewer sales/payments batches under load. */
+export const DASHBOARD_SALES_LOOKBACK_DAYS = 30
+
 export async function preloadSalesData(options?: {
   branchId?: string
   /** @deprecated JSON dump removed — ignored */
   skipImported?: boolean
   /** Re-download when branch scope changes or after checkout */
   force?: boolean
+  /** Manila lookback when `from` is omitted (default {@link OPS_SALES_LOOKBACK_DAYS}). */
+  lookbackDays?: number
+  from?: string
+  to?: string
 }): Promise<void> {
+  const from =
+    options?.from ??
+    daysAgoManila(options?.lookbackDays ?? OPS_SALES_LOOKBACK_DAYS)
   return refreshOpsSales({
     branchId: options?.branchId?.trim() || undefined,
     force: options?.force,
+    from,
+    to: options?.to,
   })
 }
 

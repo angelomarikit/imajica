@@ -65,6 +65,7 @@ import {
 import { manilaDateKey } from '@/services/attendanceService'
 import {
   clinicRecognizedAmount,
+  DASHBOARD_SALES_LOOKBACK_DAYS,
   getSales,
   preloadSalesData,
   saleGrossAmount,
@@ -941,9 +942,10 @@ function BranchOpsDashboard() {
       void listUpcomingAppointments(8).then(setAppointments)
     }
     // Cards use SQL summary RPC. Light ops warm-cache only (no Migration / JSON dump).
-    void preloadSalesData(
-      scopeBranchId ? { branchId: scopeBranchId } : undefined,
-    ).then(refreshSales)
+    void preloadSalesData({
+      branchId: scopeBranchId,
+      lookbackDays: DASHBOARD_SALES_LOOKBACK_DAYS,
+    }).then(refreshSales)
     void preloadClientsFromSupabase().then(refreshClients)
     void preloadExpensesFromSupabase(
       scopeBranchId ? { branchId: scopeBranchId } : undefined,
