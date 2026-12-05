@@ -3,6 +3,7 @@ import { BRANCH_IDS } from '@/constants/teamAccountsSeed'
 import { cashBusinessDayBounds } from '@/services/cashDrawerService'
 import { clinicNameKey } from '@/services/branchService'
 import { requireSupabaseSession, softRefreshSupabaseSession } from '@/utils/supabaseSession'
+import { markSupabaseOp, shouldThrottleSupabaseOp } from '@/utils/supabaseLoadThrottle'
 
 export type BranchDashboardSalesSummary = {
   ok: boolean
@@ -58,6 +59,7 @@ export type OrgDashboardSalesByBranch = {
 const cooldownUntil = new Map<string, number>()
 
 const COH_TIMEOUT_COOLDOWN_MS = 120_000
+const COH_CROSS_TAB_THROTTLE_MS = 90_000
 
 function isStatementTimeoutMessage(msg: string): boolean {
   return /timeout|57014|canceling statement/i.test(msg)
@@ -518,6 +520,15 @@ export async function fetchBranchCashOnHandState(input: {
     }
   }
 
+  const crossTabKey = `coh:${input.branchId}:${input.cashDay}`
+  if (shouldThrottleSupabaseOp(crossTabKey, COH_CROSS_TAB_THROTTLE_MS)) {
+    return {
+      state: null,
+      failure: 'cooldown',
+      message: 'Cash on Hand was loaded on another tab moments ago.',
+    }
+  }
+
   const { data, error } = await supabase.rpc('branch_cash_on_hand_state', {
     p_branch_id: input.branchId,
     p_cash_day: input.cashDay,
@@ -560,6 +571,7 @@ export async function fetchBranchCashOnHandState(input: {
     console.warn('[dashboard] cash on hand state denied', mapped.error)
     return { state: null, failure: 'denied', message: mapped.error || 'Not allowed' }
   }
+  markSupabaseOp(crossTabKey)
   return { state: mapped }
 }
 

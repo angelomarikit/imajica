@@ -5,10 +5,12 @@ import type { Appointment, AppointmentStatus } from '@/types'
 import { mapBookingAuthError, requireSupabaseSession } from '@/utils/supabaseSession'
 import { toUserMessage } from '@/utils/userFacingError'
 import { isUuid } from '@/utils/uuid'
+import { markSupabaseOp, shouldThrottleSupabaseOp } from '@/utils/supabaseLoadThrottle'
 
 const STORAGE_KEY = 'imajica_appointments'
 const CHANGE_EVENT = 'imajica:appointments-changed'
 const APPT_CACHE_TTL_MS = 60_000
+const APPT_CROSS_TAB_THROTTLE_MS = 60_000
 
 export const APPOINTMENT_SERVER_BUSY = 'SERVER_BUSY'
 
@@ -756,6 +758,17 @@ export async function listAppointments(
       Date.now() - remoteAppointmentsCache.at < APPT_CACHE_TTL_MS
     ) {
       return mergeAppointments(readLocal(), remoteAppointmentsCache.data)
+    }
+    const throttleKey = `appt:${key}`
+    if (
+      !options?.bypassCache &&
+      shouldThrottleSupabaseOp(throttleKey, APPT_CROSS_TAB_THROTTLE_MS) &&
+      remoteAppointmentsCache?.key === key
+    ) {
+      return mergeAppointments(readLocal(), remoteAppointmentsCache.data)
+    }
+    if (!options?.bypassCache) {
+      markSupabaseOp(throttleKey)
     }
     const remote = await listAppointmentsFromSupabase(options)
     remoteAppointmentsCache = { key, at: Date.now(), data: remote }

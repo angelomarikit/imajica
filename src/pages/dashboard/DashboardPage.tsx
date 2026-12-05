@@ -942,10 +942,6 @@ function BranchOpsDashboard() {
       void listUpcomingAppointments(8).then(setAppointments)
     }
     // Cards use SQL summary RPC. Light ops warm-cache only (no Migration / JSON dump).
-    void preloadSalesData({
-      branchId: scopeBranchId,
-      lookbackDays: DASHBOARD_SALES_LOOKBACK_DAYS,
-    }).then(refreshSales)
     void preloadClientsFromSupabase().then(refreshClients)
     void preloadExpensesFromSupabase(
       scopeBranchId ? { branchId: scopeBranchId } : undefined,
@@ -982,12 +978,6 @@ function BranchOpsDashboard() {
       .then(() => migrateLocalCashDrawerToSupabase())
       .then(() => setCashTick((n) => n + 1))
   }, [scopeBranchId, cashBranchId])
-
-  // Refresh Cash on Hand periodically (avoid hammering Supabase on a short interval).
-  useEffect(() => {
-    const id = window.setInterval(() => setCashTick((n) => n + 1), 300_000)
-    return () => window.clearInterval(id)
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -1076,9 +1066,29 @@ function BranchOpsDashboard() {
     amountMode: 'gross' | 'clinic' = 'clinic',
     displayTotal?: number,
   ) {
-    setDoctorBreakdown(null)
-    setExpenseBreakdown(null)
-    setBreakdown({ title, subtitle, sales: lines, branchLabel, amountMode, displayTotal })
+    void (async () => {
+      let salesLines = lines
+      if (!salesLines.length) {
+        await preloadSalesData({
+          branchId: scopeBranchId,
+          lookbackDays: DASHBOARD_SALES_LOOKBACK_DAYS,
+        })
+        setSales(getSales())
+        salesLines = scopeBranchId
+          ? getSales().filter((s) => s.branchId === scopeBranchId)
+          : getSales()
+      }
+      setDoctorBreakdown(null)
+      setExpenseBreakdown(null)
+      setBreakdown({
+        title,
+        subtitle,
+        sales: salesLines,
+        branchLabel,
+        amountMode,
+        displayTotal,
+      })
+    })()
   }
 
   function openDoctorFeeBreakdown(

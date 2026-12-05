@@ -11,6 +11,7 @@ import { safeLocalSetItem } from '@/utils/safeLocalStorage'
 import { mapBookingAuthError, requireSupabaseSession } from '@/utils/supabaseSession'
 import { isUuid } from '@/utils/uuid'
 import { applySaleStock, reverseSaleStock } from '@/services/inventoryService'
+import { markSupabaseOp, shouldThrottleSupabaseOp } from '@/utils/supabaseLoadThrottle'
 
 /** Clinic share of an outsourced doctor's-procedure order (customer still pays 100%). */
 export const CLINIC_NET_RATE = 0.8
@@ -568,7 +569,7 @@ async function fetchSaleItemsBySaleIds(
 ): Promise<Map<string, RemoteSaleItem[]>> {
   const out = new Map<string, RemoteSaleItem[]>()
   if (!supabase || !saleIds.length) return out
-  const chunkSize = 200
+  const chunkSize = 50
   for (let i = 0; i < saleIds.length; i += chunkSize) {
     const chunk = saleIds.slice(i, i + chunkSize)
     const { data, error } = await supabase
@@ -595,7 +596,7 @@ async function fetchPaymentsBySaleIds(
 ): Promise<Map<string, RemotePayment[]>> {
   const out = new Map<string, RemotePayment[]>()
   if (!supabase || !saleIds.length) return out
-  const chunkSize = 200
+  const chunkSize = 50
   for (let i = 0; i < saleIds.length; i += chunkSize) {
     const chunk = saleIds.slice(i, i + chunkSize)
     const { data, error } = await supabase
@@ -899,6 +900,9 @@ export const OPS_SALES_LOOKBACK_DAYS = 90
 /** Dashboard warm-cache only — fewer sales/payments batches under load. */
 export const DASHBOARD_SALES_LOOKBACK_DAYS = 30
 
+/** Shared across tabs — skip duplicate ops sales download when many dashboards are open. */
+const OPS_SALES_PRELOAD_THROTTLE_MS = 5 * 60_000
+
 export async function preloadSalesData(options?: {
   branchId?: string
   /** @deprecated JSON dump removed — ignored */
@@ -955,6 +959,13 @@ export async function refreshOpsSales(options?: {
       emitChange()
       return
     }
+    const throttleKey = `ops-sales:${branchId || 'all'}`
+    if (!options?.force && shouldThrottleSupabaseOp(throttleKey, OPS_SALES_PRELOAD_THROTTLE_MS)) {
+      loaded = true
+      cacheScopeBranchId = branchId
+      return
+    }
+    markSupabaseOp(throttleKey)
     try {
       const to = options?.to || manilaDateKey()
       const from = options?.from || daysAgoManila(90)
