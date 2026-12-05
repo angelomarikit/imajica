@@ -156,7 +156,7 @@ create or replace function public.branch_cash_on_hand_state(
 )
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = public
 as $$
@@ -254,7 +254,7 @@ create or replace function public.branch_cash_on_hand_ledger(
 )
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = public
 as $$

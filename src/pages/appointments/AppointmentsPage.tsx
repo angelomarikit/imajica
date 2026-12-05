@@ -94,6 +94,11 @@ export function AppointmentsPage() {
   const [selectedAppt, setSelectedAppt] = useState<Appointment | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [statusSaving, setStatusSaving] = useState(false)
+  const [loadState, setLoadState] = useState<{
+    loaded: boolean
+    totalFromServer: number
+    afterBranchFilter: number
+  }>({ loaded: false, totalFromServer: 0, afterBranchFilter: 0 })
   const { user } = useAuth()
   const { branches } = useBranch()
   const effectiveBranch = useEffectiveBranchId()
@@ -139,16 +144,21 @@ export function AppointmentsPage() {
   async function refresh() {
     try {
       const all = await listAppointments()
-      setAppointments(
-        scheduleBranchScope
-          ? all.filter((a) =>
-              appointmentMatchesClinicBranch(a, scheduleBranchScope.id, scheduleBranchScope.name),
-            )
-          : all,
-      )
+      const filtered = scheduleBranchScope
+        ? all.filter((a) =>
+            appointmentMatchesClinicBranch(a, scheduleBranchScope.id, scheduleBranchScope.name),
+          )
+        : all
+      setAppointments(filtered)
+      setLoadState({
+        loaded: true,
+        totalFromServer: all.length,
+        afterBranchFilter: filtered.length,
+      })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load appointments')
       setAppointments([])
+      setLoadState({ loaded: true, totalFromServer: 0, afterBranchFilter: 0 })
     }
   }
 
@@ -315,6 +325,19 @@ export function AppointmentsPage() {
               </button>
             </div>
           </div>
+
+          {loadState.loaded && appointments.length === 0 ? (
+            <div className="mx-3 mb-3 rounded-xl border border-dashed border-[#C5A059]/50 bg-[#FBF7F0] px-4 py-6 text-center text-sm text-[#5c4a28] sm:mx-4">
+              <p className="font-semibold text-[#073D2C]">No schedules in this view</p>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                {loadState.totalFromServer === 0
+                  ? 'Nothing loaded from Supabase for your account. Apply migration fetch_clinic_appointments (20261205000131), or add a booking with + Add Schedule.'
+                  : scheduleBranchScope
+                    ? `Loaded ${loadState.totalFromServer} schedule(s) org-wide; none match this clinic filter. Try All Branches in the header if you are HQ.`
+                    : 'Try another month or add a schedule.'}
+              </p>
+            </div>
+          ) : null}
 
           {calendarMode === 'month' ? (
             <div className="p-3 sm:p-4">

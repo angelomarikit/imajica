@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
 import { createAppointment, toDateKey } from '@/services/appointmentService'
-import { getClinicBranches } from '@/services/branchService'
+import { appointmentMatchesClinicBranch, getClinicBranches } from '@/services/branchService'
+import { useAuth } from '@/contexts/AuthContext'
 import type { AppointmentStatus } from '@/types'
 import { cn } from '@/utils/cn'
 import { useForcedBranchId } from '@/hooks/useEffectiveBranchId'
@@ -45,11 +46,18 @@ export function AddClientScheduleModal({
   defaultDate?: Date
 }) {
   const forcedBranchId = useForcedBranchId()
+  const { user } = useAuth()
   const branches = useMemo(() => {
     const all = getClinicBranches()
-    if (forcedBranchId) return all.filter((b) => b.id === forcedBranchId)
-    return all
-  }, [forcedBranchId])
+    if (!forcedBranchId) return all
+    return all.filter((b) =>
+      appointmentMatchesClinicBranch(
+        { branchId: b.id, branchName: b.name },
+        forcedBranchId,
+        user?.branchName,
+      ),
+    )
+  }, [forcedBranchId, user?.branchName])
   const today = toDateKey(new Date())
   const defaultAppt = toDateKey(defaultDate ?? new Date())
 

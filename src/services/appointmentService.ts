@@ -581,28 +581,89 @@ async function resolveTreatmentFk(treatmentId: string | undefined): Promise<stri
   return data?.id ?? null
 }
 
-export async function listAppointments(): Promise<Appointment[]> {
-  if (isSupabaseConfigured && supabase) {
-    const primary = await supabase
-      .from('appointments')
-      .select(SELECT_FIELDS as string)
-      .order('start_at', { ascending: true })
+function mapRpcAppointmentRow(row: Record<string, unknown>): Appointment {
+  return {
+    id: String(row.id),
+    clientId: String(row.client_id),
+    clientName: String(row.client_full_name ?? 'Client'),
+    clientPhone: row.client_phone ? String(row.client_phone) : undefined,
+    clientEmail: row.client_email ? String(row.client_email) : undefined,
+    branchId: String(row.branch_id),
+    branchName: String(row.branch_name ?? 'Branch'),
+    treatmentId: row.treatment_id ? String(row.treatment_id) : '',
+    treatmentName:
+      String(row.treatment_name || row.treatment_catalog_name || 'Treatment'),
+    treatmentName2: row.treatment_name_2 ? String(row.treatment_name_2) : undefined,
+    staffId: row.staff_id ? String(row.staff_id) : undefined,
+    staffName: row.staff_name
+      ? String(row.staff_name)
+      : row.staff_full_name
+        ? String(row.staff_full_name)
+        : undefined,
+    roomId: row.room_id ? String(row.room_id) : undefined,
+    startAt: String(row.start_at),
+    endAt: String(row.end_at),
+    durationMinutes: Number(row.duration_minutes) || 60,
+    status: row.status as AppointmentStatus,
+    clientStatus: row.client_status ? String(row.client_status) : undefined,
+    bookingDate: row.booking_date ? String(row.booking_date).slice(0, 10) : undefined,
+    clinic: row.clinic ? String(row.clinic) : undefined,
+    campaignPromo: row.campaign_promo ? String(row.campaign_promo) : undefined,
+    promoCode: row.promo_code ? String(row.promo_code) : undefined,
+    downPayment: row.down_payment != null ? Number(row.down_payment) : undefined,
+    leadSource: row.lead_source ? String(row.lead_source) : undefined,
+    notes: row.notes ? String(row.notes) : undefined,
+    price: Number(row.price) || 0,
+  }
+}
 
-    if (!primary.error) {
-      return (primary.data ?? []).map((row) =>
-        mapJoinedRowToAppointment(row as unknown as AppointmentJoinedRow),
-      )
-    }
+async function listAppointmentsFromSupabase(): Promise<Appointment[]> {
+  if (!isSupabaseConfigured || !supabase) return []
 
-    const fallback = await supabase
-      .from('appointments')
-      .select(CORE_SELECT_FIELDS as string)
-      .order('start_at', { ascending: true })
+  const rpc = await supabase.rpc('fetch_clinic_appointments')
+  if (!rpc.error && Array.isArray(rpc.data)) {
+    return rpc.data.map((row) => mapRpcAppointmentRow(row as Record<string, unknown>))
+  }
 
-    if (fallback.error) throw new Error(supabaseErrorMessage(fallback.error))
-    return (fallback.data ?? []).map((row) =>
+  const primary = await supabase
+    .from('appointments')
+    .select(SELECT_FIELDS as string)
+    .order('start_at', { ascending: true })
+
+  if (!primary.error) {
+    return (primary.data ?? []).map((row) =>
       mapJoinedRowToAppointment(row as unknown as AppointmentJoinedRow),
     )
+  }
+
+  const fallback = await supabase
+    .from('appointments')
+    .select(CORE_SELECT_FIELDS as string)
+    .order('start_at', { ascending: true })
+
+  if (fallback.error) {
+    const msg = supabaseErrorMessage(fallback.error || primary.error || rpc.error || { message: 'Request failed' })
+    throw new Error(msg)
+  }
+  return (fallback.data ?? []).map((row) =>
+    mapJoinedRowToAppointment(row as unknown as AppointmentJoinedRow),
+  )
+}
+
+function mergeAppointments(local: Appointment[], remote: Appointment[]): Appointment[] {
+  const byId = new Map<string, Appointment>()
+  for (const a of local) byId.set(a.id, a)
+  for (const a of remote) byId.set(a.id, a)
+  return [...byId.values()].sort(
+    (a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime(),
+  )
+}
+
+export async function listAppointments(): Promise<Appointment[]> {
+  if (isSupabaseConfigured && supabase) {
+    const remote = await listAppointmentsFromSupabase()
+    const local = readLocal()
+    return mergeAppointments(local, remote)
   }
   return readLocal().sort(
     (a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime(),
