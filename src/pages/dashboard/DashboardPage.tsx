@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarCheck2,
   CalendarDays,
@@ -26,7 +26,7 @@ import { useBranch } from '@/contexts/BranchContext'
 import { useForcedBranchId } from '@/hooks/useEffectiveBranchId'
 import { resolveCashOnHandBranchId } from '@/services/branchService'
 import {
-  listAppointments,
+  listUpcomingAppointments,
   subscribeAppointments,
 } from '@/services/appointmentService'
 import { getClients, preloadClientsFromSupabase, subscribeClients } from '@/services/clientService'
@@ -927,6 +927,8 @@ function BranchOpsDashboard() {
   const [cashLedgerOpen, setCashLedgerOpen] = useState(false)
   const [cashLedgerLoading, setCashLedgerLoading] = useState(false)
   const [cashLedger, setCashLedger] = useState<BranchCashOnHandLedger | null>(null)
+  const [cashOnHandError, setCashOnHandError] = useState<string | null>(null)
+  const lastCashFocusBumpRef = useRef(0)
 
   useEffect(() => {
     const refreshSales = () => setSales(getSales())
@@ -936,7 +938,7 @@ function BranchOpsDashboard() {
       setCashTick((n) => n + 1)
     }
     const refreshAppts = () => {
-      void listAppointments().then(setAppointments)
+      void listUpcomingAppointments(8).then(setAppointments)
     }
     // Cards use SQL summary RPC. Light ops warm-cache only (no Migration / JSON dump).
     void preloadSalesData(
@@ -979,9 +981,9 @@ function BranchOpsDashboard() {
       .then(() => setCashTick((n) => n + 1))
   }, [scopeBranchId, cashBranchId])
 
-  // Refresh Cash on Hand when the 8:00 AM Manila business day flips.
+  // Refresh Cash on Hand periodically (avoid hammering Supabase on a short interval).
   useEffect(() => {
-    const id = window.setInterval(() => setCashTick((n) => n + 1), 30_000)
+    const id = window.setInterval(() => setCashTick((n) => n + 1), 300_000)
     return () => window.clearInterval(id)
   }, [])
 
@@ -1040,7 +1042,15 @@ function BranchOpsDashboard() {
       setSalesRpcTick((n) => n + 1)
       setCashTick((n) => n + 1)
     }
-    const onFocus = () => bump()
+    const onFocus = () => {
+      const now = Date.now()
+      if (now - lastCashFocusBumpRef.current < 120_000) {
+        setSalesRpcTick((n) => n + 1)
+        return
+      }
+      lastCashFocusBumpRef.current = now
+      bump()
+    }
     window.addEventListener('focus', onFocus)
     const unsub = subscribeSalesData(bump)
     return () => {
@@ -1189,9 +1199,10 @@ function BranchOpsDashboard() {
 
     if (showCompanyCashOnHand) {
       setBranchCashState(null)
-      void fetchOrgCashOnHandState({ cashDay }).then((org) => {
+      void fetchOrgCashOnHandState({ cashDay }).then((result) => {
         if (cancelled) return
-        setOrgCashState(org)
+        setOrgCashState(result.state)
+        setCashOnHandError(result.state ? null : result.message ?? null)
       })
       return () => {
         cancelled = true
@@ -1201,18 +1212,28 @@ function BranchOpsDashboard() {
     setOrgCashState(null)
     if (!cashBranchId) {
       setBranchCashState(null)
+      setCashOnHandError(null)
       return
     }
 
     void (async () => {
-      const state = await fetchBranchCashOnHandState({ branchId: cashBranchId, cashDay })
+      const result = await fetchBranchCashOnHandState({ branchId: cashBranchId, cashDay })
       if (cancelled) return
-      if (state) {
-        setBranchCashState(state)
+      if (result.state) {
+        setBranchCashState(result.state)
+        setCashOnHandError(null)
         return
       }
-      const legacy = await legacyBranchState(cashBranchId)
-      if (!cancelled) setBranchCashState(legacy)
+      if (result.failure === 'missing_rpc') {
+        const legacy = await legacyBranchState(cashBranchId)
+        if (!cancelled) {
+          setBranchCashState(legacy)
+          setCashOnHandError(null)
+        }
+        return
+      }
+      setBranchCashState(null)
+      setCashOnHandError(result.message ?? 'Could not load Cash on Hand')
     })()
 
     return () => {
@@ -2170,6 +2191,9 @@ function BranchOpsDashboard() {
               Cash on Hand
             </p>
           </div>
+          {cashOnHandError ? (
+            <p className="mt-2 text-xs leading-snug text-amber-900/90">{cashOnHandError}</p>
+          ) : null}
           <div className="mt-4 grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-slate-50 px-3.5 py-3 ring-1 ring-slate-200/70">
               <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">

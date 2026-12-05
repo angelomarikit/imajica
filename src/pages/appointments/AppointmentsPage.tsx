@@ -14,6 +14,8 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import {
+  appointmentMonthRange,
+  isAppointmentServerBusyError,
   listAppointments,
   subscribeAppointments,
   toDateKey,
@@ -98,6 +100,7 @@ export function AppointmentsPage() {
     loaded: boolean
     totalFromServer: number
     afterBranchFilter: number
+    serverBusy?: boolean
   }>({ loaded: false, totalFromServer: 0, afterBranchFilter: 0 })
   const { user } = useAuth()
   const { branches } = useBranch()
@@ -143,7 +146,11 @@ export function AppointmentsPage() {
 
   async function refresh() {
     try {
-      const all = await listAppointments()
+      const range = appointmentMonthRange(monthCursor)
+      const all = await listAppointments({
+        rangeFrom: range.rangeFrom,
+        rangeTo: range.rangeTo,
+      })
       const filtered = scheduleBranchScope
         ? all.filter((a) =>
             appointmentMatchesClinicBranch(a, scheduleBranchScope.id, scheduleBranchScope.name),
@@ -154,11 +161,24 @@ export function AppointmentsPage() {
         loaded: true,
         totalFromServer: all.length,
         afterBranchFilter: filtered.length,
+        serverBusy: false,
       })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load appointments')
+      const busy = isAppointmentServerBusyError(err)
+      toast.error(
+        busy
+          ? 'Scheduling server is busy. Try again in a minute.'
+          : err instanceof Error
+            ? err.message
+            : 'Failed to load appointments',
+      )
       setAppointments([])
-      setLoadState({ loaded: true, totalFromServer: 0, afterBranchFilter: 0 })
+      setLoadState({
+        loaded: true,
+        totalFromServer: 0,
+        afterBranchFilter: 0,
+        serverBusy: busy,
+      })
     }
   }
 
@@ -167,7 +187,7 @@ export function AppointmentsPage() {
     return subscribeAppointments(() => {
       void refresh()
     })
-  }, [scheduleBranchScope])
+  }, [scheduleBranchScope, monthCursor])
 
   async function updateStatus(id: string, status: AppointmentStatus) {
     setStatusSaving(true)
@@ -330,8 +350,10 @@ export function AppointmentsPage() {
             <div className="mx-3 mb-3 rounded-xl border border-dashed border-[#C5A059]/50 bg-[#FBF7F0] px-4 py-6 text-center text-sm text-[#5c4a28] sm:mx-4">
               <p className="font-semibold text-[#073D2C]">No schedules in this view</p>
               <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                {loadState.totalFromServer === 0
-                  ? 'Nothing loaded from Supabase for your account. Apply migration fetch_clinic_appointments (20261205000131), or add a booking with + Add Schedule.'
+                {loadState.serverBusy
+                  ? 'The database timed out loading schedules (often from heavy Cash on Hand load). Wait a minute, close extra dashboard tabs, then refresh this page.'
+                  : loadState.totalFromServer === 0
+                  ? 'Nothing loaded from Supabase for this month. Apply migrations 20261205000131 and 20261205000133, or add a booking with + Add Schedule.'
                   : scheduleBranchScope
                     ? `Loaded ${loadState.totalFromServer} schedule(s) org-wide; none match this clinic filter. Try All Branches in the header if you are HQ.`
                     : 'Try another month or add a schedule.'}

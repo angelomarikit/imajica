@@ -57,6 +57,32 @@ export type OrgDashboardSalesByBranch = {
 /** Avoid hammering RPC after 429 — clears on full page reload. */
 const cooldownUntil = new Map<string, number>()
 
+const COH_TIMEOUT_COOLDOWN_MS = 120_000
+
+function isStatementTimeoutMessage(msg: string): boolean {
+  return /timeout|57014|canceling statement/i.test(msg)
+}
+
+export type CashOnHandFetchFailure =
+  | 'cooldown'
+  | 'timeout'
+  | 'rate_limit'
+  | 'missing_rpc'
+  | 'denied'
+  | 'other'
+
+export type BranchCashOnHandFetchResult = {
+  state: BranchCashOnHandState | null
+  failure?: CashOnHandFetchFailure
+  message?: string
+}
+
+export type OrgCashOnHandFetchResult = {
+  state: OrgCashOnHandState | null
+  failure?: CashOnHandFetchFailure
+  message?: string
+}
+
 function num(v: unknown) {
   const n = Number(v)
   return Number.isFinite(n) ? n : 0
@@ -477,12 +503,20 @@ function mapBranchCashOnHandState(raw: Record<string, unknown>): BranchCashOnHan
 export async function fetchBranchCashOnHandState(input: {
   branchId: string
   cashDay: string
-}): Promise<BranchCashOnHandState | null> {
-  if (!isSupabaseConfigured || !supabase || !input.branchId || !input.cashDay) return null
+}): Promise<BranchCashOnHandFetchResult> {
+  if (!isSupabaseConfigured || !supabase || !input.branchId || !input.cashDay) {
+    return { state: null, failure: 'other', message: 'Supabase not configured' }
+  }
 
   const coolKey = `cash-state:${input.branchId}`
   const cool = cooldownUntil.get(coolKey) ?? 0
-  if (cool > Date.now()) return null
+  if (cool > Date.now()) {
+    return {
+      state: null,
+      failure: 'cooldown',
+      message: 'Cash on Hand temporarily rate-limited. Try again shortly.',
+    }
+  }
 
   const { data, error } = await supabase.rpc('branch_cash_on_hand_state', {
     p_branch_id: input.branchId,
@@ -494,24 +528,39 @@ export async function fetchBranchCashOnHandState(input: {
     if (/429|rate limit|too many/i.test(msg) || (error as { status?: number }).status === 429) {
       cooldownUntil.set(coolKey, Date.now() + 60_000)
       console.warn('[dashboard] cash on hand state rate-limited')
-      return null
+      return {
+        state: null,
+        failure: 'rate_limit',
+        message: 'Cash on Hand is rate-limited. Try again in a minute.',
+      }
+    }
+    if (isStatementTimeoutMessage(msg)) {
+      cooldownUntil.set(coolKey, Date.now() + COH_TIMEOUT_COOLDOWN_MS)
+      console.warn('[dashboard] cash on hand state timed out')
+      return {
+        state: null,
+        failure: 'timeout',
+        message: 'Cash on Hand is busy on the server. Try again in a minute.',
+      }
     }
     if (/could not find|does not exist|PGRST202/i.test(msg)) {
       console.warn(
         '[dashboard] branch_cash_on_hand_state missing — apply migration 20261115000114',
       )
-      return null
+      return { state: null, failure: 'missing_rpc', message: msg }
     }
     console.error('[dashboard] cash on hand state rpc failed', msg)
-    return null
+    return { state: null, failure: 'other', message: msg || 'Request failed' }
   }
-  if (!data || typeof data !== 'object') return null
+  if (!data || typeof data !== 'object') {
+    return { state: null, failure: 'other', message: 'Empty response' }
+  }
   const mapped = mapBranchCashOnHandState(data as Record<string, unknown>)
   if (!mapped.ok) {
     console.warn('[dashboard] cash on hand state denied', mapped.error)
-    return null
+    return { state: null, failure: 'denied', message: mapped.error || 'Not allowed' }
   }
-  return mapped
+  return { state: mapped }
 }
 
 export type BranchCashLedgerRow = {
@@ -568,12 +617,20 @@ export async function fetchBranchCashOnHandLedger(input: {
 
 export async function fetchOrgCashOnHandState(input: {
   cashDay: string
-}): Promise<OrgCashOnHandState | null> {
-  if (!isSupabaseConfigured || !supabase || !input.cashDay) return null
+}): Promise<OrgCashOnHandFetchResult> {
+  if (!isSupabaseConfigured || !supabase || !input.cashDay) {
+    return { state: null, failure: 'other', message: 'Supabase not configured' }
+  }
 
   const coolKey = 'cash-state:org'
   const cool = cooldownUntil.get(coolKey) ?? 0
-  if (cool > Date.now()) return null
+  if (cool > Date.now()) {
+    return {
+      state: null,
+      failure: 'cooldown',
+      message: 'Cash on Hand temporarily rate-limited. Try again shortly.',
+    }
+  }
 
   const { data, error } = await supabase.rpc('org_cash_on_hand_state', {
     p_cash_day: input.cashDay,
@@ -583,33 +640,51 @@ export async function fetchOrgCashOnHandState(input: {
     const msg = error.message || ''
     if (/429|rate limit|too many/i.test(msg) || (error as { status?: number }).status === 429) {
       cooldownUntil.set(coolKey, Date.now() + 60_000)
-      return null
+      return {
+        state: null,
+        failure: 'rate_limit',
+        message: 'Cash on Hand is rate-limited. Try again in a minute.',
+      }
+    }
+    if (isStatementTimeoutMessage(msg)) {
+      cooldownUntil.set(coolKey, Date.now() + COH_TIMEOUT_COOLDOWN_MS)
+      return {
+        state: null,
+        failure: 'timeout',
+        message: 'Cash on Hand is busy on the server. Try again in a minute.',
+      }
     }
     if (/could not find|does not exist|PGRST202/i.test(msg)) {
       console.warn('[dashboard] org_cash_on_hand_state missing — apply migration 20261115000114')
-      return null
+      return { state: null, failure: 'missing_rpc', message: msg }
     }
     console.error('[dashboard] org cash on hand state failed', msg)
-    return null
+    return { state: null, failure: 'other', message: msg || 'Request failed' }
   }
-  if (!data || typeof data !== 'object') return null
+  if (!data || typeof data !== 'object') {
+    return { state: null, failure: 'other', message: 'Empty response' }
+  }
   const raw = data as Record<string, unknown>
-  if (raw.ok === false) return null
+  if (raw.ok === false) {
+    return { state: null, failure: 'denied', message: String(raw.error ?? 'Not allowed') }
+  }
   const branchesRaw = Array.isArray(raw.branches) ? raw.branches : []
   const branches = branchesRaw.map((row) =>
     mapBranchCashOnHandState((row && typeof row === 'object' ? row : {}) as Record<string, unknown>),
   )
   return {
-    ok: true,
-    cashDay: String(raw.cash_day ?? input.cashDay).slice(0, 10),
-    beginning: num(raw.beginning),
-    ending: num(raw.ending),
-    carriedBalance: num(raw.carried_balance ?? raw.beginning),
-    cashIn: num(raw.cash_in),
-    expenseCashOut: num(raw.expense_cash_out),
-    doctorFeesCashDay: num(raw.doctor_fees_cash_day),
-    manualDeducted: num(raw.manual_deducted),
-    unclosedDays: num(raw.unclosed_days),
-    branches,
+    state: {
+      ok: true,
+      cashDay: String(raw.cash_day ?? input.cashDay).slice(0, 10),
+      beginning: num(raw.beginning),
+      ending: num(raw.ending),
+      carriedBalance: num(raw.carried_balance ?? raw.beginning),
+      cashIn: num(raw.cash_in),
+      expenseCashOut: num(raw.expense_cash_out),
+      doctorFeesCashDay: num(raw.doctor_fees_cash_day),
+      manualDeducted: num(raw.manual_deducted),
+      unclosedDays: num(raw.unclosed_days),
+      branches,
+    },
   }
 }

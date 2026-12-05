@@ -8,6 +8,57 @@ import { isUuid } from '@/utils/uuid'
 
 const STORAGE_KEY = 'imajica_appointments'
 const CHANGE_EVENT = 'imajica:appointments-changed'
+const APPT_CACHE_TTL_MS = 60_000
+
+export const APPOINTMENT_SERVER_BUSY = 'SERVER_BUSY'
+
+export type ListAppointmentsOptions = {
+  rangeFrom?: string
+  rangeTo?: string
+  bypassCache?: boolean
+}
+
+let remoteAppointmentsCache: {
+  key: string
+  at: number
+  data: Appointment[]
+} | null = null
+
+export function invalidateAppointmentsCache() {
+  remoteAppointmentsCache = null
+}
+
+export function isAppointmentServerBusyError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err)
+  return /SERVER_BUSY|timeout|57014|canceling statement/i.test(msg)
+}
+
+function appointmentCacheKey(rangeFrom?: string, rangeTo?: string): string {
+  return `${rangeFrom ?? 'default'}|${rangeTo ?? 'default'}`
+}
+
+function defaultAppointmentRange(): { rangeFrom: string; rangeTo: string } {
+  const now = new Date()
+  const rangeFrom = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString()
+  const rangeTo = new Date(now.getFullYear(), now.getMonth() + 2, 1).toISOString()
+  return { rangeFrom, rangeTo }
+}
+
+export function appointmentMonthRange(monthCursor: Date): {
+  rangeFrom: string
+  rangeTo: string
+} {
+  const y = monthCursor.getFullYear()
+  const m = monthCursor.getMonth()
+  return {
+    rangeFrom: new Date(y, m, 1).toISOString(),
+    rangeTo: new Date(y, m + 1, 1).toISOString(),
+  }
+}
+
+function isStatementTimeoutError(message: string): boolean {
+  return /timeout|57014|canceling statement/i.test(message)
+}
 
 export type CreateAppointmentInput = {
   clientId?: string
@@ -87,6 +138,7 @@ function readLocal(): Appointment[] {
 
 function writeLocal(items: Appointment[]) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+  invalidateAppointmentsCache()
   window.dispatchEvent(new Event(CHANGE_EVENT))
 }
 
@@ -617,10 +669,28 @@ function mapRpcAppointmentRow(row: Record<string, unknown>): Appointment {
   }
 }
 
-async function listAppointmentsFromSupabase(): Promise<Appointment[]> {
+async function listAppointmentsFromSupabase(
+  options?: ListAppointmentsOptions,
+): Promise<Appointment[]> {
   if (!isSupabaseConfigured || !supabase) return []
 
-  const rpc = await supabase.rpc('fetch_clinic_appointments')
+  const range =
+    options?.rangeFrom && options?.rangeTo
+      ? { rangeFrom: options.rangeFrom, rangeTo: options.rangeTo }
+      : defaultAppointmentRange()
+
+  const rpc = await supabase.rpc('fetch_clinic_appointments', {
+    p_from: range.rangeFrom,
+    p_to: range.rangeTo,
+  })
+  if (rpc.error) {
+    const rpcMsg = supabaseErrorMessage(rpc.error)
+    if (isStatementTimeoutError(rpcMsg)) {
+      throw new Error(
+        `${APPOINTMENT_SERVER_BUSY}: Scheduling server is busy. Try again in a minute.`,
+      )
+    }
+  }
   if (!rpc.error && Array.isArray(rpc.data)) {
     return rpc.data.map((row) => mapRpcAppointmentRow(row as Record<string, unknown>))
   }
@@ -628,6 +698,8 @@ async function listAppointmentsFromSupabase(): Promise<Appointment[]> {
   const primary = await supabase
     .from('appointments')
     .select(SELECT_FIELDS as string)
+    .gte('start_at', range.rangeFrom)
+    .lt('start_at', range.rangeTo)
     .order('start_at', { ascending: true })
 
   if (!primary.error) {
@@ -639,10 +711,19 @@ async function listAppointmentsFromSupabase(): Promise<Appointment[]> {
   const fallback = await supabase
     .from('appointments')
     .select(CORE_SELECT_FIELDS as string)
+    .gte('start_at', range.rangeFrom)
+    .lt('start_at', range.rangeTo)
     .order('start_at', { ascending: true })
 
   if (fallback.error) {
-    const msg = supabaseErrorMessage(fallback.error || primary.error || rpc.error || { message: 'Request failed' })
+    const msg = supabaseErrorMessage(
+      fallback.error || primary.error || rpc.error || { message: 'Request failed' },
+    )
+    if (isStatementTimeoutError(msg)) {
+      throw new Error(
+        `${APPOINTMENT_SERVER_BUSY}: Scheduling server is busy. Try again in a minute.`,
+      )
+    }
     throw new Error(msg)
   }
   return (fallback.data ?? []).map((row) =>
@@ -659,15 +740,43 @@ function mergeAppointments(local: Appointment[], remote: Appointment[]): Appoint
   )
 }
 
-export async function listAppointments(): Promise<Appointment[]> {
+export async function listAppointments(
+  options?: ListAppointmentsOptions,
+): Promise<Appointment[]> {
   if (isSupabaseConfigured && supabase) {
-    const remote = await listAppointmentsFromSupabase()
+    const range =
+      options?.rangeFrom && options?.rangeTo
+        ? { rangeFrom: options.rangeFrom, rangeTo: options.rangeTo }
+        : defaultAppointmentRange()
+    const key = appointmentCacheKey(range.rangeFrom, range.rangeTo)
+    if (
+      !options?.bypassCache &&
+      remoteAppointmentsCache &&
+      remoteAppointmentsCache.key === key &&
+      Date.now() - remoteAppointmentsCache.at < APPT_CACHE_TTL_MS
+    ) {
+      return mergeAppointments(readLocal(), remoteAppointmentsCache.data)
+    }
+    const remote = await listAppointmentsFromSupabase(options)
+    remoteAppointmentsCache = { key, at: Date.now(), data: remote }
     const local = readLocal()
     return mergeAppointments(local, remote)
   }
   return readLocal().sort(
     (a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime(),
   )
+}
+
+/** Dashboard widget: today + upcoming week — avoids loading full appointment history. */
+export async function listUpcomingAppointments(days = 8): Promise<Appointment[]> {
+  const from = new Date()
+  from.setHours(0, 0, 0, 0)
+  const to = new Date(from)
+  to.setDate(to.getDate() + days)
+  return listAppointments({
+    rangeFrom: from.toISOString(),
+    rangeTo: to.toISOString(),
+  })
 }
 
 export async function listAppointmentsByClient(clientId: string): Promise<Appointment[]> {
@@ -770,6 +879,7 @@ export async function createAppointment(input: CreateAppointmentInput): Promise<
     }
 
     const saved = mapJoinedRowToAppointment(primary.data as unknown as AppointmentJoinedRow)
+    invalidateAppointmentsCache()
     window.dispatchEvent(new Event(CHANGE_EVENT))
     void import('@/services/marketingLeadService')
       .then(({ syncHandoffOnPatientBooked }) =>
@@ -851,6 +961,7 @@ export async function updateAppointmentStatus(
       .single()
 
     if (!primary.error && primary.data) {
+      invalidateAppointmentsCache()
       window.dispatchEvent(new Event(CHANGE_EVENT))
       const saved = mapJoinedRowToAppointment(primary.data as unknown as AppointmentJoinedRow)
       syncMarketingFromAppointmentStatus(saved, status)
@@ -867,6 +978,7 @@ export async function updateAppointmentStatus(
     if (fallback.error || !fallback.data) {
       throw new Error(supabaseErrorMessage(fallback.error || primary.error || { message: 'Update failed' }))
     }
+    invalidateAppointmentsCache()
     window.dispatchEvent(new Event(CHANGE_EVENT))
     const savedFb = mapJoinedRowToAppointment(fallback.data as unknown as AppointmentJoinedRow)
     syncMarketingFromAppointmentStatus(savedFb, status)
