@@ -265,6 +265,21 @@ const CANONICAL_CLINIC_IDS = new Set<string>([
  * Canonical clinic UUID for Cash on Hand (drawer scope + RPC).
  * Lipa tablets often have a duplicate local branch id — drawer rows must use BR04 seed id.
  */
+/** True when appointment row belongs to the same clinic (canonical id), e.g. Pasig BR03. */
+export function appointmentMatchesClinicBranch(
+  appointment: { branchId?: string | null; branchName?: string | null },
+  scopeBranchId: string,
+  scopeBranchName?: string | null,
+): boolean {
+  const scopeCanon = resolveCashOnHandBranchId(scopeBranchId, scopeBranchName)
+  if (!scopeCanon) return appointment.branchId === scopeBranchId
+  const apptCanon = resolveCashOnHandBranchId(
+    appointment.branchId ?? undefined,
+    appointment.branchName,
+  )
+  return apptCanon === scopeCanon || appointment.branchId === scopeBranchId
+}
+
 export function resolveCashOnHandBranchId(
   branchId: string | null | undefined,
   branchName?: string | null,

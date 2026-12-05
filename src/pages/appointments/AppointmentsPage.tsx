@@ -21,7 +21,13 @@ import {
 } from '@/services/appointmentService'
 import type { Appointment, AppointmentStatus } from '@/types'
 import { cn } from '@/utils/cn'
-import { useForcedBranchId } from '@/hooks/useEffectiveBranchId'
+import { useEffectiveBranchId } from '@/hooks/useEffectiveBranchId'
+import { useAuth } from '@/contexts/AuthContext'
+import { useBranch } from '@/contexts/BranchContext'
+import {
+  appointmentMatchesClinicBranch,
+  resolveCashOnHandBranchId,
+} from '@/services/branchService'
 
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const
 
@@ -88,7 +94,18 @@ export function AppointmentsPage() {
   const [selectedAppt, setSelectedAppt] = useState<Appointment | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [statusSaving, setStatusSaving] = useState(false)
-  const forcedBranchId = useForcedBranchId()
+  const { user } = useAuth()
+  const { branches } = useBranch()
+  const effectiveBranch = useEffectiveBranchId()
+  const scheduleBranchScope = useMemo(() => {
+    if (effectiveBranch === 'all') return null
+    const name =
+      branches.find((b) => b.id === effectiveBranch)?.name ?? user?.branchName ?? ''
+    return {
+      id: resolveCashOnHandBranchId(effectiveBranch, name) ?? effectiveBranch,
+      name,
+    }
+  }, [effectiveBranch, branches, user?.branchName])
 
   const cells = useMemo(() => buildMonthCells(monthCursor), [monthCursor])
   const today = useMemo(() => {
@@ -123,10 +140,15 @@ export function AppointmentsPage() {
     try {
       const all = await listAppointments()
       setAppointments(
-        forcedBranchId ? all.filter((a) => a.branchId === forcedBranchId) : all,
+        scheduleBranchScope
+          ? all.filter((a) =>
+              appointmentMatchesClinicBranch(a, scheduleBranchScope.id, scheduleBranchScope.name),
+            )
+          : all,
       )
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load appointments')
+      setAppointments([])
     }
   }
 
@@ -135,7 +157,7 @@ export function AppointmentsPage() {
     return subscribeAppointments(() => {
       void refresh()
     })
-  }, [forcedBranchId])
+  }, [scheduleBranchScope])
 
   async function updateStatus(id: string, status: AppointmentStatus) {
     setStatusSaving(true)
