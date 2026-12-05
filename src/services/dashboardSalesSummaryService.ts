@@ -60,6 +60,36 @@ const cooldownUntil = new Map<string, number>()
 
 const COH_TIMEOUT_COOLDOWN_MS = 120_000
 const COH_CROSS_TAB_THROTTLE_MS = 90_000
+const COH_SNAPSHOT_PREFIX = 'imajica:coh-snapshot:'
+
+function cohSnapshotKey(branchId: string, cashDay: string) {
+  return `${COH_SNAPSHOT_PREFIX}${branchId}:${cashDay}`
+}
+
+function readCohSnapshot(branchId: string, cashDay: string): BranchCashOnHandState | null {
+  try {
+    const raw = localStorage.getItem(cohSnapshotKey(branchId, cashDay))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { at: number; state: BranchCashOnHandState }
+    if (!parsed?.state || Date.now() - parsed.at > COH_CROSS_TAB_THROTTLE_MS * 2) {
+      return null
+    }
+    return parsed.state
+  } catch {
+    return null
+  }
+}
+
+function writeCohSnapshot(branchId: string, cashDay: string, state: BranchCashOnHandState) {
+  try {
+    localStorage.setItem(
+      cohSnapshotKey(branchId, cashDay),
+      JSON.stringify({ at: Date.now(), state }),
+    )
+  } catch {
+    /* quota / private mode */
+  }
+}
 
 function isStatementTimeoutMessage(msg: string): boolean {
   return /timeout|57014|canceling statement/i.test(msg)
@@ -522,10 +552,15 @@ export async function fetchBranchCashOnHandState(input: {
 
   const crossTabKey = `coh:${input.branchId}:${input.cashDay}`
   if (shouldThrottleSupabaseOp(crossTabKey, COH_CROSS_TAB_THROTTLE_MS)) {
+    const cached = readCohSnapshot(input.branchId, input.cashDay)
+    if (cached) {
+      return { state: cached }
+    }
     return {
       state: null,
       failure: 'cooldown',
-      message: 'Cash on Hand was loaded on another tab moments ago.',
+      message:
+        'Cash on Hand was skipped to reduce server load (loaded recently on this browser). Wait ~90 seconds and refresh.',
     }
   }
 
@@ -572,6 +607,7 @@ export async function fetchBranchCashOnHandState(input: {
     return { state: null, failure: 'denied', message: mapped.error || 'Not allowed' }
   }
   markSupabaseOp(crossTabKey)
+  writeCohSnapshot(input.branchId, input.cashDay, mapped)
   return { state: mapped }
 }
 
