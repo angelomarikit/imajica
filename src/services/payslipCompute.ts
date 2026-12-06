@@ -2,7 +2,7 @@ import type { AttendancePayrollRow } from '@/services/payrollAttendanceService'
 import { latePerMinuteRate } from '@/services/payrollAttendanceService'
 import {
   STAFF_PRODUCT_COMMISSION_RATE,
-  STAFF_SERVICE_POOL_DAY_RATE,
+  STAFF_BRANCH_COMMISSION_RATE,
 } from '@/constants/payrollCommissionSpec'
 import {
   ATTENDANCE_INCENTIVE_AMOUNT,
@@ -189,15 +189,15 @@ export function buildPayslipDocument(input: {
     lines.push({
       id: 'staff-commission',
       kind: inc.staffSalesCommission > 0 ? 'incentive' : 'info',
-      label: 'Staff commission pool (0.5% services)',
+      label: 'Staff commission (0.5% branch gross)',
       computation:
         inc.commissionGatePassed && inc.staffServiceSales > 0
           ? `${inc.staffServiceSales.toLocaleString('en-PH', {
               style: 'currency',
               currency: 'PHP',
-            })} branch service+package sales · ${(STAFF_SERVICE_POOL_DAY_RATE * 100).toFixed(1)}% per day split among staff timed in`
+            })} branch paid sales (services + packages + products) · ${(STAFF_BRANCH_COMMISSION_RATE * 100).toFixed(1)}% minus absent-day branch sales`
           : inc.commissionGatePassed
-            ? `No qualifying service sales · ${(STAFF_SERVICE_POOL_DAY_RATE * 100).toFixed(1)}% day pool`
+            ? `No qualifying branch sales · ${(STAFF_BRANCH_COMMISSION_RATE * 100).toFixed(1)}%`
             : 'Gate not reached this month',
       amount: round2(inc.staffSalesCommission),
       includeInTotal: inc.staffSalesCommission > 0,

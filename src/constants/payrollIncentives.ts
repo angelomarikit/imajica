@@ -1,7 +1,7 @@
 /** Shared incentive rates shown on payslips (must stay transparent & consistent). */
 
 /**
- * Legacy label — payroll staff column uses {@link STAFF_SERVICE_POOL_DAY_RATE} day pool in payrollCommissionSpec.
+ * Legacy label — payroll staff column uses branch 0.5% in payrollCommissionSpec.
  * My Commission may still show per-booking 0.5% estimate on tagged lines.
  */
 export const STAFF_SALES_COMMISSION_RATE = 0.005

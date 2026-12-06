@@ -3,11 +3,19 @@
  * Keep in sync with HR payroll spreadsheets and payslipCompute export.
  */
 
-/** Branch must reach this paid service+product total (Manila month) before % commissions accrue. */
+/** Branch must reach this paid gross total (Manila month) before % commissions accrue. */
 export const BRANCH_COMMISSION_SALES_GATE = 500_000
 
-/** Staff pool: 0.5% of each day’s service+package sales, split among staff present that day (not CM/OM). */
-export const STAFF_SERVICE_POOL_DAY_RATE = 0.005
+/**
+ * Staff branch commission: 0.5% of that branch’s paid booking gross
+ * (services + packages + products), per eligible staff.
+ * Each person: `rate × (branchMonthTotal − Σ branch sales on their scheduled absent days)`.
+ * CM/OM use the 1% column only.
+ */
+export const STAFF_BRANCH_COMMISSION_RATE = 0.005
+
+/** @deprecated Use {@link STAFF_BRANCH_COMMISSION_RATE} — kept for existing imports */
+export const STAFF_SERVICE_POOL_DAY_RATE = STAFF_BRANCH_COMMISSION_RATE
 
 /** Individual product lines tagged to staff at checkout. */
 export const STAFF_PRODUCT_COMMISSION_RATE = 0.1
@@ -15,9 +23,9 @@ export const STAFF_PRODUCT_COMMISSION_RATE = 0.1
 /**
  * Semi-monthly pay period vs incentive sales window:
  * - Basic pay, late, OT: selected `periodFrom`–`periodTo` only.
- * - Staff pool, product 10%, CM/OM 1%: **full calendar month** containing `periodTo` when 2nd cut (16–end).
- * - Exclude `lead_source = Migration` from all sales-based incentives.
- * - Service pool uses clinic-recognized amounts on service + package lines only (not retail product).
+ * - Staff 0.5%, product 10%, CM/OM 1%: **full calendar month** containing `periodTo` when 2nd cut (16–end).
+ * - Exclude `lead_source = Migration` from all sales-based incentives where line-level data is used.
+ * - Staff 0.5% uses paid booking `payment` totals by branch and Manila day (all line types).
  * - Product 10% uses clinic-recognized product line totals on staff-tagged paid bookings.
  * - Plan B: manual `plan_b_incentives` per staff/month (not auto from ₱500k).
  */

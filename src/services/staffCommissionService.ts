@@ -4,9 +4,10 @@
  */
 import {
   BRANCH_COMMISSION_SALES_GATE,
+  STAFF_BRANCH_COMMISSION_RATE,
   STAFF_PRODUCT_COMMISSION_RATE,
-  STAFF_SERVICE_POOL_DAY_RATE,
 } from '@/constants/payrollCommissionSpec'
+import { PAYROLL_DEFAULT_SHIFT } from '@/constants/payrollRosterSeed'
 import {
   BRANCH_SALES_MILESTONE,
   CLINIC_MANAGER_COMMISSION_RATE,
@@ -427,6 +428,13 @@ export function countBranchTeamShare(branchId: string | null | undefined): numbe
   return Math.max(1, listBranchTeamUserIds(branchId).length)
 }
 
+/** Tue–Sun scheduled shift days (Manila date key). */
+export function isPayrollScheduledWorkday(dateKey: string): boolean {
+  const d = new Date(`${dateKey}T12:00:00+08:00`)
+  const weekday = d.getUTCDay()
+  return (PAYROLL_DEFAULT_SHIFT.workWeekdays as readonly number[]).includes(weekday)
+}
+
 /** Paid booking totals by Manila day for one branch in a month. */
 export function paidSalesByDayForBranch(
   branchId: string,
@@ -437,10 +445,40 @@ export function paidSalesByDayForBranch(
   for (const r of getBookingRows({ branchId })) {
     if (!isPaidBooking(r)) continue
     const day = saleDateKey(r.dateIso)
-    if (day < monthFrom || day > monthTo) continue
+    if (!day || day < monthFrom || day > monthTo) continue
     byDay.set(day, round2((byDay.get(day) || 0) + (r.payment || 0)))
   }
   return byDay
+}
+
+/** Per-staff 0.5% after subtracting branch day sales when absent on a scheduled workday. */
+export function staffBranchCommissionFromSalesByDay(input: {
+  salesByDay: Map<string, number>
+  teamUserIds: string[]
+  presentByDay: Map<string, Set<string>>
+  rate?: number
+}): Map<string, number> {
+  const rate = input.rate ?? STAFF_BRANCH_COMMISSION_RATE
+  let branchMonthTotal = 0
+  for (const amt of input.salesByDay.values()) {
+    branchMonthTotal = round2(branchMonthTotal + amt)
+  }
+  const sharesByUserId = new Map<string, number>()
+  if (branchMonthTotal <= 0) return sharesByUserId
+
+  for (const userId of input.teamUserIds) {
+    let excludedSales = 0
+    for (const [day, daySales] of input.salesByDay) {
+      if (daySales <= 0) continue
+      if (!isPayrollScheduledWorkday(day)) continue
+      const present = input.presentByDay.get(day)
+      if (present?.has(userId)) continue
+      excludedSales = round2(excludedSales + daySales)
+    }
+    const eligible = Math.max(0, round2(branchMonthTotal - excludedSales))
+    sharesByUserId.set(userId, round2(eligible * rate))
+  }
+  return sharesByUserId
 }
 
 /** Manila day → user ids who Time In that day (branch punches). */
@@ -739,7 +777,7 @@ export function computeBranchMilestoneSplit(input: {
   }
 }
 
-/** Active clinic staff eligible for the 0.5% day pool (clinic managers use the 1% column only). */
+/** Active clinic staff eligible for branch 0.5% (clinic managers use the 1% column only). */
 const STAFF_POOL_ELIGIBLE_ROLES = new Set(
   [...MILESTONE_TEAM_ROLES].filter((r) => r !== 'BRANCH_ADMIN'),
 )
@@ -846,8 +884,8 @@ export function servicePackageSalesByDayForBranch(
 }
 
 /**
- * Each day: 0.5% × that day’s service+package sales, split equally among staff
- * who timed in (staff pool roster only). Absent staff get nothing that day.
+ * Each staff: 0.5% × (branch paid gross for month − branch sales on scheduled absent days).
+ * Branch gross = paid booking totals (services + packages + products).
  */
 export function computeStaffServicePoolSharesByUser(input: {
   branchId: string | null | undefined
@@ -857,6 +895,7 @@ export function computeStaffServicePoolSharesByUser(input: {
 }): {
   gateSales: number
   gatePassed: boolean
+  /** Branch paid gross in sales window (same base as gate). */
   serviceSales: number
   sharesByUserId: Map<string, number>
   unallocatedPool: number
@@ -879,38 +918,21 @@ export function computeStaffServicePoolSharesByUser(input: {
     return { ...empty, gateSales: gate.gateSales }
   }
 
-  const salesByDay = servicePackageSalesByDayForBranch(
-    input.branchId,
-    input.salesFrom,
-    input.salesTo,
-  )
+  const salesByDay = paidSalesByDayForBranch(input.branchId, input.salesFrom, input.salesTo)
   let serviceSales = 0
   for (const amt of salesByDay.values()) serviceSales = round2(serviceSales + amt)
 
   const teamIds = listBranchStaffPoolUserIds(input.branchId)
   const teamSet = new Set(teamIds)
   const presentByDay = presentUserIdsByDay(input.branchPunches, teamSet)
-  const sharesByUserId = new Map<string, number>()
-  let unallocatedPool = 0
+  const sharesByUserId = staffBranchCommissionFromSalesByDay({
+    salesByDay,
+    teamUserIds: teamIds,
+    presentByDay,
+  })
 
-  const weightBase = serviceSales
-  if (weightBase <= 0) {
+  if (serviceSales <= 0) {
     return { ...gate, serviceSales, sharesByUserId, unallocatedPool: 0 }
-  }
-
-  for (const [day, daySales] of salesByDay) {
-    if (daySales <= 0) continue
-    const dayPool = round2(daySales * STAFF_SERVICE_POOL_DAY_RATE)
-    const present = presentByDay.get(day)
-    if (!present || present.size === 0) {
-      unallocatedPool = round2(unallocatedPool + dayPool)
-      continue
-    }
-    const each = round2(dayPool / present.size)
-    for (const userId of present) {
-      if (!teamSet.has(userId)) continue
-      sharesByUserId.set(userId, round2((sharesByUserId.get(userId) || 0) + each))
-    }
   }
 
   return {
@@ -918,7 +940,7 @@ export function computeStaffServicePoolSharesByUser(input: {
     gatePassed: true,
     serviceSales,
     sharesByUserId,
-    unallocatedPool,
+    unallocatedPool: 0,
   }
 }
 

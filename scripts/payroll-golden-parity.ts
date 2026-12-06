@@ -44,6 +44,35 @@ function fail(msg: string): never {
   throw new Error(msg)
 }
 
+async function runStaffBranchCommissionSpecExample() {
+  const { staffBranchCommissionFromSalesByDay, isPayrollScheduledWorkday } = await import(
+    '../src/services/staffCommissionService.ts'
+  )
+  const absentDay = '2026-11-17'
+  const presentDay = '2026-11-18'
+  if (!isPayrollScheduledWorkday(absentDay) || !isPayrollScheduledWorkday(presentDay)) {
+    fail('Parity spec dates must be payroll scheduled workdays')
+  }
+  const salesByDay = new Map<string, number>([
+    [absentDay, 100_000],
+    [presentDay, 1_900_000],
+  ])
+  const presentByDay = new Map<string, Set<string>>([
+    [absentDay, new Set(['user-a'])],
+    [presentDay, new Set(['user-a', 'user-b'])],
+  ])
+  const shares = staffBranchCommissionFromSalesByDay({
+    salesByDay,
+    teamUserIds: ['user-a', 'user-b'],
+    presentByDay,
+  })
+  const a = shares.get('user-a') ?? -1
+  const b = shares.get('user-b') ?? -1
+  if (!near(a, 10_000)) fail(`Staff branch spec: user-a expected 10000, got ${a}`)
+  if (!near(b, 9_500)) fail(`Staff branch spec: user-b expected 9500, got ${b}`)
+  console.log('Staff branch 0.5% spec example (2M, 100k absent day): OK')
+}
+
 async function runFixtureChecks() {
   const { PAYROLL_GOLDEN_NOV_2026, goldenIncentiveBundle, workbookStyleNetPay } = await import(
     '../src/fixtures/payrollGoldenFixture.ts'
@@ -208,6 +237,7 @@ async function runLiveCompare() {
 
 async function main() {
   polyfillLocalStorage()
+  await runStaffBranchCommissionSpecExample()
   await runFixtureChecks()
   if (process.argv.includes('--live')) {
     await runLiveCompare()
