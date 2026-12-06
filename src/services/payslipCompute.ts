@@ -1,6 +1,10 @@
 import type { AttendancePayrollRow } from '@/services/payrollAttendanceService'
 import { latePerMinuteRate } from '@/services/payrollAttendanceService'
 import {
+  STAFF_PRODUCT_COMMISSION_RATE,
+  STAFF_SERVICE_POOL_DAY_RATE,
+} from '@/constants/payrollCommissionSpec'
+import {
   ATTENDANCE_INCENTIVE_AMOUNT,
   BRANCH_SALES_MILESTONE,
   CLINIC_MANAGER_COMMISSION_RATE,
@@ -8,7 +12,6 @@ import {
   OVERTIME_START_HOUR,
   OVERTIME_START_MINUTE,
   PAID_WORKDAY_MINUTES,
-  STAFF_SALES_COMMISSION_RATE,
 } from '@/constants/payrollIncentives'
 import { STANDARD_WORK_HOURS_PER_DAY } from '@/constants/payrollRosterSeed'
 
@@ -31,7 +34,14 @@ export type PayslipLine = {
 
 export type PayslipIncentiveBundle = {
   staffSalesAmount: number
+  /** Branch day-pool 0.5% share (service+package), absent-weighted. */
   staffSalesCommission: number
+  staffServicePoolUnallocated: number
+  commissionGateSales: number
+  commissionGatePassed: boolean
+  staffServiceSales: number
+  productSalesAmount: number
+  productCommission: number
   managerBranchSales: number
   managerCommission: number
   isClinicManager: boolean
@@ -162,19 +172,50 @@ export function buildPayslipDocument(input: {
     })
   } else {
     // Always show staff commission so HR can see the same base as My Commission (even ₱0)
+    if (!inc.commissionGatePassed) {
+      lines.push({
+        id: 'commission-gate',
+        kind: 'info',
+        label: 'Branch commission gate',
+        computation: `Branch paid sales this month ${inc.commissionGateSales.toLocaleString('en-PH', {
+          style: 'currency',
+          currency: 'PHP',
+        })} — staff pool and % commissions unlock at ₱500,000`,
+        amount: 0,
+        includeInTotal: false,
+      })
+    }
+
     lines.push({
       id: 'staff-commission',
       kind: inc.staffSalesCommission > 0 ? 'incentive' : 'info',
-      label: 'Staff sales commission (0.5%)',
+      label: 'Staff commission pool (0.5% services)',
       computation:
-        inc.staffSalesAmount > 0
-          ? `${inc.staffSalesAmount.toLocaleString('en-PH', {
+        inc.commissionGatePassed && inc.staffServiceSales > 0
+          ? `${inc.staffServiceSales.toLocaleString('en-PH', {
               style: 'currency',
               currency: 'PHP',
-            })} tagged paid services + products this month × ${(STAFF_SALES_COMMISSION_RATE * 100).toFixed(1)}%`
-          : `No tagged paid services/products this month × ${(STAFF_SALES_COMMISSION_RATE * 100).toFixed(1)}%`,
+            })} branch service+package sales · ${(STAFF_SERVICE_POOL_DAY_RATE * 100).toFixed(1)}% per day split among staff timed in`
+          : inc.commissionGatePassed
+            ? `No qualifying service sales · ${(STAFF_SERVICE_POOL_DAY_RATE * 100).toFixed(1)}% day pool`
+            : 'Gate not reached this month',
       amount: round2(inc.staffSalesCommission),
       includeInTotal: inc.staffSalesCommission > 0,
+    })
+
+    lines.push({
+      id: 'product-commission',
+      kind: inc.productCommission > 0 ? 'incentive' : 'info',
+      label: 'Product commission (10%)',
+      computation:
+        inc.productSalesAmount > 0
+          ? `${inc.productSalesAmount.toLocaleString('en-PH', {
+              style: 'currency',
+              currency: 'PHP',
+            })} staff-tagged retail products × ${(STAFF_PRODUCT_COMMISSION_RATE * 100).toFixed(0)}%`
+          : `No tagged product sales × ${(STAFF_PRODUCT_COMMISSION_RATE * 100).toFixed(0)}%`,
+      amount: round2(inc.productCommission),
+      includeInTotal: inc.productCommission > 0,
     })
 
     if (inc.isClinicManager) {
@@ -403,6 +444,7 @@ export function buildPayslipDocument(input: {
   )
   const totalIncentives = round2(
     (inc.staffSalesCommission || 0) +
+      (inc.productCommission || 0) +
       (inc.isClinicManager || inc.isOperationsManager ? inc.managerCommission || 0 : 0) +
       (inc.milestoneShare || 0) +
       (inc.attendanceIncentive || 0) +

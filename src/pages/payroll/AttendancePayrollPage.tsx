@@ -115,6 +115,7 @@ function sumIncentives(
   })
   const total =
     (inc.staffSalesCommission || 0) +
+    (inc.productCommission || 0) +
     (inc.managerCommission || 0) +
     (inc.milestoneShare || 0) +
     (inc.attendanceIncentive || 0) +

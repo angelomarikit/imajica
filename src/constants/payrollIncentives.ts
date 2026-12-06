@@ -1,6 +1,9 @@
 /** Shared incentive rates shown on payslips (must stay transparent & consistent). */
 
-/** Staff take-home: 0.5% on tagged paid sales (services, packages, and products). */
+/**
+ * Legacy label — payroll staff column uses {@link STAFF_SERVICE_POOL_DAY_RATE} day pool in payrollCommissionSpec.
+ * My Commission may still show per-booking 0.5% estimate on tagged lines.
+ */
 export const STAFF_SALES_COMMISSION_RATE = 0.005
 
 /** Clinic manager (per clinic) and Operations Manager (org-wide) — 1% of paid sales */

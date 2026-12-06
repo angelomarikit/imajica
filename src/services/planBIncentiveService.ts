@@ -1,6 +1,40 @@
+import { BRANCH_IDS } from '@/constants/teamAccountsSeed'
+import { PAYROLL_GOLDEN_NOV_2026 } from '@/fixtures/payrollGoldenFixture'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 import type { PlanBIncentive } from '@/types'
 import { isUuid } from '@/utils/uuid'
+
+function goldenBranchId(branchLabel: string): string {
+  const b = branchLabel.toLowerCase()
+  if (b.includes('san mateo')) return BRANCH_IDS.sanMateo
+  if (b.includes('pasig')) return BRANCH_IDS.pasig
+  if (b.includes('cainta')) return BRANCH_IDS.cainta
+  if (b.includes('lipa')) return BRANCH_IDS.lipa
+  return BRANCH_IDS.sanMateo
+}
+
+/** Demo/local fallback until Supabase `plan_b_incentives` is synced (Nov 2026 workbook). */
+function seedGoldenPlanBLocalIfEmpty() {
+  if (readLocal().some((r) => r.periodMonth === '2026-11')) return
+  const now = new Date().toISOString()
+  const rows: PlanBIncentive[] = PAYROLL_GOLDEN_NOV_2026.employees
+    .filter((e) => e.planB > 0)
+    .map((e) => ({
+      id: `golden-planb-2026-11-${e.staff.replace(/\s+/g, '-').toLowerCase()}`,
+      staffUserId: `golden-${e.staff}`,
+      staffName: e.staff,
+      branchId: goldenBranchId(e.branch),
+      branchName: e.branch,
+      periodMonth: '2026-11',
+      amount: e.planB,
+      notes: 'Golden workbook Nov 2026 (local demo)',
+      createdByUserId: 'golden-seed',
+      createdByName: 'Golden fixture',
+      createdAt: now,
+      updatedAt: now,
+    }))
+  if (rows.length) writeLocal(rows)
+}
 
 const KEY = 'imajica_plan_b_incentives'
 const CHANGE = 'imajica:plan-b-changed'
@@ -65,7 +99,10 @@ export function getPlanBIncentives(): PlanBIncentive[] {
 }
 
 export async function preloadPlanBIncentives(): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return
+  if (!isSupabaseConfigured || !supabase) {
+    seedGoldenPlanBLocalIfEmpty()
+    return
+  }
   const { data, error } = await supabase
     .from('plan_b_incentives')
     .select('*')
@@ -75,9 +112,13 @@ export async function preloadPlanBIncentives(): Promise<void> {
     if (!/does not exist|schema cache/i.test(error.message)) {
       console.error('[plan-b] preload failed', error.message)
     }
+    seedGoldenPlanBLocalIfEmpty()
     return
   }
-  if (!data) return
+  if (!data?.length) {
+    seedGoldenPlanBLocalIfEmpty()
+    return
+  }
   writeLocal(data.map(mapRow))
 }
 

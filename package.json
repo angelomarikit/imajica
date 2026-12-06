@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "import:sales": "node scripts/import-sales-from-xlsx.mjs",
     "reconcile:payroll-2nd-cut": "node scripts/reconcile-2nd-cut-payroll.mjs",
-    "export:payroll": "tsx --tsconfig tsconfig.scripts.json scripts/export-payroll-workbook.ts"
+    "export:payroll": "tsx --tsconfig tsconfig.scripts.json scripts/export-payroll-workbook.ts",
+    "parity:payroll-golden": "tsx --tsconfig tsconfig.scripts.json scripts/payroll-golden-parity.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",

@@ -128,7 +128,7 @@ const PAYROLL_SPREADSHEET_EXPORT: PayrollSpreadsheetEntry[] = [
     position: 'Staff',
     branch: 'Pasig City',
     rowOrder: 4,
-    emails: [],
+    emails: ['sapiya.lomodag@imajica.com'],
     nameAliases: [],
   },
   {

@@ -3,6 +3,11 @@
  * My Commission & Sales and HR payslips must use the same matcher + rates.
  */
 import {
+  BRANCH_COMMISSION_SALES_GATE,
+  STAFF_PRODUCT_COMMISSION_RATE,
+  STAFF_SERVICE_POOL_DAY_RATE,
+} from '@/constants/payrollCommissionSpec'
+import {
   BRANCH_SALES_MILESTONE,
   CLINIC_MANAGER_COMMISSION_RATE,
   MILESTONE_SPLIT_RATE,
@@ -11,6 +16,7 @@ import {
 import {
   clinicRecognizedAmount,
   getBookingRows,
+  getSales,
   getSalesForBooking,
   type TodayBookingRow,
 } from '@/services/salesService'
@@ -149,10 +155,20 @@ export function bookingMatchesStaffNames(row: TodayBookingRow, matchNames: strin
 }
 
 const STAFF_COMMISSION_LINE_TYPES = new Set(['service', 'package', 'product'])
+const STAFF_POOL_LINE_TYPES = new Set(['service', 'package'])
 
 function isStaffCommissionSaleLine(sale: Sale): boolean {
   const t = sale.itemType || 'service'
   return STAFF_COMMISSION_LINE_TYPES.has(t)
+}
+
+function isStaffPoolSaleLine(sale: Sale): boolean {
+  const t = sale.itemType || 'service'
+  return STAFF_POOL_LINE_TYPES.has(t)
+}
+
+function isProductCommissionSaleLine(sale: Sale): boolean {
+  return (sale.itemType || 'service') === 'product'
 }
 
 /**
@@ -215,6 +231,12 @@ export function computeClinicManagerCommission(input: {
   to: string
 }): { branchSales: number; commission: number } {
   if (!input.branchId) return { branchSales: 0, commission: 0 }
+  const gate = branchCommissionGateReached({
+    branchId: input.branchId,
+    from: input.from,
+    to: input.to,
+  })
+  if (!gate.gatePassed) return { branchSales: gate.gateSales, commission: 0 }
   return computePaidSalesCommission({
     branchId: input.branchId,
     from: input.from,
@@ -232,6 +254,13 @@ export function computeOperationsManagerCommission(input: {
   /** Optional clinic filter; omit / null = all clinics */
   branchId?: string | null
 }): { branchSales: number; commission: number } {
+  const gate = branchCommissionGateReached({
+    from: input.from,
+    to: input.to,
+    allBranches: !input.branchId,
+    branchId: input.branchId,
+  })
+  if (!gate.gatePassed) return { branchSales: gate.gateSales, commission: 0 }
   return computePaidSalesCommission({
     branchId: input.branchId || undefined,
     from: input.from,
@@ -707,5 +736,253 @@ export function computeBranchMilestoneSplit(input: {
     monthFrom: detailed.monthFrom,
     monthTo: detailed.monthTo,
     unallocatedPool: detailed.unallocatedPool,
+  }
+}
+
+/** Active clinic staff eligible for the 0.5% day pool (clinic managers use the 1% column only). */
+const STAFF_POOL_ELIGIBLE_ROLES = new Set(
+  [...MILESTONE_TEAM_ROLES].filter((r) => r !== 'BRANCH_ADMIN'),
+)
+
+export function listBranchStaffPoolUserIds(branchId: string | null | undefined): string[] {
+  if (!branchId) return []
+  const ids = new Set<string>()
+  for (const u of getAccessUsers()) {
+    if (u.status !== 'active') continue
+    if (u.role === 'OPERATIONS_MANAGER' || u.role === 'BRANCH_ADMIN') continue
+    if (!u.branchId || !matchesStaffBranch(u, branchId)) continue
+    if (STAFF_POOL_ELIGIBLE_ROLES.has(u.role)) ids.add(u.id)
+  }
+  for (const s of getDirectoryStaff()) {
+    if (s.status !== 'active') continue
+    if (s.role === 'OPERATIONS_MANAGER' || s.role === 'BRANCH_ADMIN') continue
+    if (!matchesStaffBranch(s, branchId)) continue
+    if (!STAFF_POOL_ELIGIBLE_ROLES.has(s.role)) continue
+    if (s.id) ids.add(s.id)
+    if (s.profileId) ids.add(s.profileId)
+  }
+  return [...ids]
+}
+
+export function isExcludedFromStaffServicePool(
+  userId: string | null | undefined,
+  linkedUserIds: string[] = [],
+): boolean {
+  if (isExcludedFromMilestoneShare(userId, linkedUserIds)) return true
+  const ids = new Set<string>([...(userId ? [userId] : []), ...linkedUserIds])
+  if (!ids.size) return false
+  for (const u of getAccessUsers()) {
+    if (!ids.has(u.id)) continue
+    if (u.role === 'BRANCH_ADMIN' || u.role === 'OPERATIONS_MANAGER') return true
+  }
+  return false
+}
+
+/** Paid booking totals (all line types) for the ₱500k branch commission gate. */
+export function branchCommissionGateSales(input: {
+  branchId?: string | null
+  from: string
+  to: string
+  allBranches?: boolean
+}): number {
+  const rows = getBookingRows(
+    input.allBranches || !input.branchId ? undefined : { branchId: input.branchId },
+  )
+  let total = 0
+  for (const r of rows) {
+    if (!isPaidBooking(r)) continue
+    const day = saleDateKey(r.dateIso)
+    if (day < input.from || day > input.to) continue
+    if (input.branchId && !input.allBranches && r.branchId !== input.branchId) continue
+    total = round2(total + (r.payment || 0))
+  }
+  return total
+}
+
+export function branchCommissionGateReached(input: {
+  branchId?: string | null
+  from: string
+  to: string
+  allBranches?: boolean
+}): { gateSales: number; gatePassed: boolean } {
+  const gateSales = branchCommissionGateSales(input)
+  return {
+    gateSales,
+    gatePassed: gateSales >= BRANCH_COMMISSION_SALES_GATE,
+  }
+}
+
+/** Clinic-recognized service+package totals by Manila day (excludes Migration). */
+export function servicePackageSalesByDayForBranch(
+  branchId: string,
+  monthFrom: string,
+  monthTo: string,
+): Map<string, number> {
+  const byDay = new Map<string, number>()
+  const groups = new Map<string, Sale[]>()
+  for (const s of getSales()) {
+    if (s.branchId !== branchId) continue
+    if ((s.leadSource || '') === 'Migration') continue
+    const day = saleDateKey(s.createdAt)
+    if (!day || day < monthFrom || day > monthTo) continue
+    const key = s.bookingRef || s.invoiceNumber || s.id
+    const list = groups.get(key) ?? []
+    list.push(s)
+    groups.set(key, list)
+  }
+  for (const lines of groups.values()) {
+    if (!lines.every((l) => l.status === 'paid')) continue
+    const day = saleDateKey(lines[0]!.createdAt)
+    if (!day) continue
+    let dayAmt = 0
+    for (const line of lines) {
+      if (!isStaffPoolSaleLine(line)) continue
+      dayAmt += clinicRecognizedAmount(line)
+    }
+    if (dayAmt <= 0) continue
+    byDay.set(day, round2((byDay.get(day) || 0) + dayAmt))
+  }
+  return byDay
+}
+
+/**
+ * Each day: 0.5% × that day’s service+package sales, split equally among staff
+ * who timed in (staff pool roster only). Absent staff get nothing that day.
+ */
+export function computeStaffServicePoolSharesByUser(input: {
+  branchId: string | null | undefined
+  salesFrom: string
+  salesTo: string
+  branchPunches: AttendancePunch[]
+}): {
+  gateSales: number
+  gatePassed: boolean
+  serviceSales: number
+  sharesByUserId: Map<string, number>
+  unallocatedPool: number
+} {
+  const empty = {
+    gateSales: 0,
+    gatePassed: false,
+    serviceSales: 0,
+    sharesByUserId: new Map<string, number>(),
+    unallocatedPool: 0,
+  }
+  if (!input.branchId) return empty
+
+  const gate = branchCommissionGateReached({
+    branchId: input.branchId,
+    from: input.salesFrom,
+    to: input.salesTo,
+  })
+  if (!gate.gatePassed) {
+    return { ...empty, gateSales: gate.gateSales }
+  }
+
+  const salesByDay = servicePackageSalesByDayForBranch(
+    input.branchId,
+    input.salesFrom,
+    input.salesTo,
+  )
+  let serviceSales = 0
+  for (const amt of salesByDay.values()) serviceSales = round2(serviceSales + amt)
+
+  const teamIds = listBranchStaffPoolUserIds(input.branchId)
+  const teamSet = new Set(teamIds)
+  const presentByDay = presentUserIdsByDay(input.branchPunches, teamSet)
+  const sharesByUserId = new Map<string, number>()
+  let unallocatedPool = 0
+
+  const weightBase = serviceSales
+  if (weightBase <= 0) {
+    return { ...gate, serviceSales, sharesByUserId, unallocatedPool: 0 }
+  }
+
+  for (const [day, daySales] of salesByDay) {
+    if (daySales <= 0) continue
+    const dayPool = round2(daySales * STAFF_SERVICE_POOL_DAY_RATE)
+    const present = presentByDay.get(day)
+    if (!present || present.size === 0) {
+      unallocatedPool = round2(unallocatedPool + dayPool)
+      continue
+    }
+    const each = round2(dayPool / present.size)
+    for (const userId of present) {
+      if (!teamSet.has(userId)) continue
+      sharesByUserId.set(userId, round2((sharesByUserId.get(userId) || 0) + each))
+    }
+  }
+
+  return {
+    gateSales: gate.gateSales,
+    gatePassed: true,
+    serviceSales,
+    sharesByUserId,
+    unallocatedPool,
+  }
+}
+
+export function computeEmployeeStaffServicePoolShare(input: {
+  branchId: string | null | undefined
+  salesFrom: string
+  salesTo: string
+  userId: string | null | undefined
+  linkedUserIds?: string[]
+  branchPunches: AttendancePunch[]
+}): number {
+  if (isExcludedFromStaffServicePool(input.userId, input.linkedUserIds)) return 0
+  const result = computeStaffServicePoolSharesByUser({
+    branchId: input.branchId,
+    salesFrom: input.salesFrom,
+    salesTo: input.salesTo,
+    branchPunches: input.branchPunches,
+  })
+  if (!result.gatePassed) return 0
+  const ids = new Set<string>([
+    ...(input.userId ? [input.userId] : []),
+    ...(input.linkedUserIds || []),
+  ])
+  let share = 0
+  for (const id of ids) {
+    share = round2(share + (result.sharesByUserId.get(id) || 0))
+  }
+  return share
+}
+
+/** 10% on staff-tagged paid product lines (separate from the service day pool). */
+export function computeEmployeeProductCommission(input: {
+  matchNames: string[]
+  from: string
+  to: string
+  branchId?: string | null
+}): { productSales: number; commission: number } {
+  if (!input.matchNames.length) return { productSales: 0, commission: 0 }
+  const gate = input.branchId
+    ? branchCommissionGateReached({
+        branchId: input.branchId,
+        from: input.from,
+        to: input.to,
+      })
+    : { gatePassed: true, gateSales: 0 }
+  if (!gate.gatePassed) return { productSales: 0, commission: 0 }
+
+  const bookings = listEmployeeTaggedBookings({
+    matchNames: input.matchNames,
+    from: input.from,
+    to: input.to,
+    branchId: input.branchId,
+  })
+  let productSales = 0
+  for (const row of bookings) {
+    if (!isPaidBooking(row)) continue
+    const lines = getSalesForBooking(row.bookingKey).filter((l) => l.status === 'paid')
+    for (const line of lines) {
+      if (!isProductCommissionSaleLine(line)) continue
+      productSales = round2(productSales + clinicRecognizedAmount(line))
+    }
+  }
+  return {
+    productSales,
+    commission: round2(productSales * STAFF_PRODUCT_COMMISSION_RATE),
   }
 }

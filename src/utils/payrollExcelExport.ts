@@ -10,7 +10,9 @@ export type PayrollExportIncentives = {
   bundle: PayslipIncentiveBundle
   /** Manager + 2M share + doctor fee (matches “Incentives” on client sheet) */
   incentivesColumn: number
-  /** Staff 0.5% on tagged paid services + packages + products */
+  /** Staff 0.5% service day-pool share */
+  staffServicePoolColumn: number
+  /** Staff 10% product commission */
   productCommissionColumn: number
   planB: number
   noLateNoAbsent: number
@@ -27,11 +29,22 @@ export function splitIncentivesForExport(bundle: PayslipIncentiveBundle): Payrol
       (bundle.milestoneShare || 0) +
       (bundle.doctorCommission || 0),
   )
-  const productCommissionColumn = round2(bundle.staffSalesCommission || 0)
+  const staffServicePoolColumn = round2(bundle.staffSalesCommission || 0)
+  const productCommissionColumn = round2(bundle.productCommission || 0)
   const planB = round2(bundle.planBAmount || 0)
   const noLateNoAbsent = round2(bundle.attendanceIncentive || 0)
-  const totalIncentivePay = round2(incentivesColumn + productCommissionColumn + planB + noLateNoAbsent)
-  return { bundle, incentivesColumn, productCommissionColumn, planB, noLateNoAbsent, totalIncentivePay }
+  const totalIncentivePay = round2(
+    incentivesColumn + staffServicePoolColumn + productCommissionColumn + planB + noLateNoAbsent,
+  )
+  return {
+    bundle,
+    incentivesColumn,
+    staffServicePoolColumn,
+    productCommissionColumn,
+    planB,
+    noLateNoAbsent,
+    totalIncentivePay,
+  }
 }
 
 export function payrollMoneyColumns(
@@ -74,8 +87,10 @@ const EXPORT_HEADERS = [
   'OT Pay',
   'Undertime (min)',
   'Gross (basic)',
+  'attendance incentives',
   'Incentives',
   'staff commission 0.5% (services + products)',
+  'product commission(10%)',
   'Plan B Incentives',
   'no late no absent incentives',
   'Late Deduction',
@@ -124,10 +139,12 @@ function dataRow(
     round2(row.overtimePay || 0),
     row.undertimeMinutes,
     row.grossPay,
+    inc.noLateNoAbsent,
     inc.incentivesColumn,
+    inc.staffServicePoolColumn,
     inc.productCommissionColumn,
     inc.planB,
-    inc.noLateNoAbsent,
+    0,
     round2(row.lateDeduction),
     round2(row.undertimeDeduction),
     round2(row.sssDeduction),

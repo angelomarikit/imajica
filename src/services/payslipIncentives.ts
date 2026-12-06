@@ -15,7 +15,9 @@ import {
   computeClinicManagerCommission,
   computeOperationsManagerCommission,
   computeEmployeeMilestoneShare,
-  computeEmployeeStaffCommission,
+  computeEmployeeStaffServicePoolShare,
+  computeEmployeeProductCommission,
+  computeStaffServicePoolSharesByUser,
   isExcludedFromMilestoneShare,
   resolveEmployeeMatchNames,
   staffNamesMatch,
@@ -105,10 +107,42 @@ export function gatherPayslipIncentives(input: {
     rosterEmails: [row.employee.email, ...row.employee.matchEmails],
   })
 
-  const staff = computeEmployeeStaffCommission({
+  const linkedUserIds = new Set<string>()
+  if (row.matchedUserId) linkedUserIds.add(row.matchedUserId)
+  for (const u of getAccessUsers()) {
+    if (matchNames.some((n) => n && staffNamesMatch(n, u.fullName))) {
+      linkedUserIds.add(u.id)
+    }
+    const email = u.email.trim().toLowerCase()
+    if (
+      email &&
+      [row.employee.email, ...row.employee.matchEmails]
+        .map((e) => e.trim().toLowerCase())
+        .includes(email)
+    ) {
+      linkedUserIds.add(u.id)
+    }
+  }
+
+  const poolBreakdown = computeStaffServicePoolSharesByUser({
+    branchId,
+    salesFrom: salesRange.from,
+    salesTo: salesRange.to,
+    branchPunches: branchAttendancePunches,
+  })
+  const staffPoolShare = computeEmployeeStaffServicePoolShare({
+    branchId,
+    salesFrom: salesRange.from,
+    salesTo: salesRange.to,
+    userId: row.matchedUserId,
+    linkedUserIds: [...linkedUserIds],
+    branchPunches: branchAttendancePunches,
+  })
+  const product = computeEmployeeProductCommission({
     matchNames,
     from: salesRange.from,
     to: salesRange.to,
+    branchId,
   })
 
   const isOperationsManager = isOperationsManagerForEmployee(row)
@@ -132,23 +166,6 @@ export function gatherPayslipIncentives(input: {
     })
     managerBranchSales = mgr.branchSales
     managerCommission = mgr.commission
-  }
-
-  const linkedUserIds = new Set<string>()
-  if (row.matchedUserId) linkedUserIds.add(row.matchedUserId)
-  for (const u of getAccessUsers()) {
-    if (matchNames.some((n) => n && staffNamesMatch(n, u.fullName))) {
-      linkedUserIds.add(u.id)
-    }
-    const email = u.email.trim().toLowerCase()
-    if (
-      email &&
-      [row.employee.email, ...row.employee.matchEmails]
-        .map((e) => e.trim().toLowerCase())
-        .includes(email)
-    ) {
-      linkedUserIds.add(u.id)
-    }
   }
 
   const milestoneProgress = computeBranchMilestoneSplit({
@@ -230,8 +247,14 @@ export function gatherPayslipIncentives(input: {
   // 1st cut (1–15): basic ± late/absent/OT only — defer all incentives to 16–end
   if (!secondCut) {
     return {
-      staffSalesAmount: staff.salesAmount,
+      staffSalesAmount: poolBreakdown.serviceSales,
       staffSalesCommission: 0,
+      staffServicePoolUnallocated: 0,
+      commissionGateSales: poolBreakdown.gateSales,
+      commissionGatePassed: poolBreakdown.gatePassed,
+      staffServiceSales: poolBreakdown.serviceSales,
+      productSalesAmount: 0,
+      productCommission: 0,
       managerBranchSales,
       managerCommission: 0,
       isClinicManager,
@@ -259,8 +282,14 @@ export function gatherPayslipIncentives(input: {
   }
 
   return {
-    staffSalesAmount: staff.salesAmount,
-    staffSalesCommission: staff.commission,
+    staffSalesAmount: poolBreakdown.serviceSales,
+    staffSalesCommission: staffPoolShare,
+    staffServicePoolUnallocated: poolBreakdown.unallocatedPool,
+    commissionGateSales: poolBreakdown.gateSales,
+    commissionGatePassed: poolBreakdown.gatePassed,
+    staffServiceSales: poolBreakdown.serviceSales,
+    productSalesAmount: product.productSales,
+    productCommission: product.commission,
     managerBranchSales,
     managerCommission,
     isClinicManager,
