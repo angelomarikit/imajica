@@ -8,7 +8,12 @@ import {
   periodIncludesMilestonePayout,
 } from '@/constants/payrollIncentives'
 import type { AttendancePayrollRow } from '@/services/payrollAttendanceService'
-import { computeMonthlyAttendanceIncentive } from '@/services/payrollAttendanceService'
+import {
+  computeMonthlyAttendanceIncentive,
+  resolvePayrollEmployeeUserIds,
+} from '@/services/payrollAttendanceService'
+import { countApprovedLeaveInPeriod } from '@/services/payrollLeaveService'
+import { getLeaveRequestsCache } from '@/services/leaveService'
 import { sumPlanBForStaff, listPlanBForStaff } from '@/services/planBIncentiveService'
 import {
   computeBranchMilestoneSplit,
@@ -47,9 +52,12 @@ function resolveEmployeeRole(row: AttendancePayrollRow): string | null {
 }
 
 function isClinicManagerForEmployee(row: AttendancePayrollRow): boolean {
+  const title = row.employee.jobTitle || ''
+  if (/clinic manager|branch manager|branch admin|franchise/i.test(title)) return true
+  if (/\bstaff\b/i.test(title) && !/manager/i.test(title)) return false
   const role = resolveEmployeeRole(row)
   if (role === 'BRANCH_ADMIN') return true
-  return /clinic manager|branch manager|branch admin/i.test(row.employee.jobTitle)
+  return false
 }
 
 function isOperationsManagerForEmployee(row: AttendancePayrollRow): boolean {
@@ -107,7 +115,7 @@ export function gatherPayslipIncentives(input: {
     rosterEmails: [row.employee.email, ...row.employee.matchEmails],
   })
 
-  const linkedUserIds = new Set<string>()
+  const linkedUserIds = new Set<string>(resolvePayrollEmployeeUserIds(row.employee))
   if (row.matchedUserId) linkedUserIds.add(row.matchedUserId)
   for (const u of getAccessUsers()) {
     if (matchNames.some((n) => n && staffNamesMatch(n, u.fullName))) {
@@ -124,6 +132,25 @@ export function gatherPayslipIncentives(input: {
     }
   }
 
+  const payrollAbsentDateKeys = new Set(
+    row.dayDetails.filter((d) => d.status === 'absent').map((d) => d.dateKey),
+  )
+  const payrollWorkedDateKeys = new Set(
+    row.dayDetails
+      .filter((d) => d.status !== 'absent' && d.status !== 'off')
+      .map((d) => d.dateKey),
+  )
+
+  const salesLeave = countApprovedLeaveInPeriod({
+    userIds: [...linkedUserIds],
+    employeeName: row.employee.fullName,
+    employeeEmail: row.employee.email,
+    employeeEmails: [row.employee.email, ...row.employee.matchEmails],
+    requests: getLeaveRequestsCache(),
+    periodFrom: salesRange.from,
+    periodTo: salesRange.to,
+  })
+
   const poolBreakdown = computeStaffServicePoolSharesByUser({
     branchId,
     salesFrom: salesRange.from,
@@ -137,6 +164,11 @@ export function gatherPayslipIncentives(input: {
     userId: row.matchedUserId,
     linkedUserIds: [...linkedUserIds],
     branchPunches: branchAttendancePunches,
+    leaveDateKeys: salesLeave.leaveDateKeys,
+    payrollAbsentDateKeys,
+    payrollWorkedDateKeys,
+    payrollJobTitle: row.employee.jobTitle,
+    incentiveAbsentPeriodFrom: secondCut ? periodFrom : undefined,
   })
   const product = computeEmployeeProductCommission({
     matchNames,

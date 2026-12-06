@@ -451,32 +451,174 @@ export function paidSalesByDayForBranch(
   return byDay
 }
 
-/** Per-staff 0.5% after subtracting branch day sales when absent on a scheduled workday. */
+function branchPoolTeamSet(
+  branchId: string,
+  branchPunches: AttendancePunch[],
+  extraUserIds: string[] = [],
+): Set<string> {
+  const teamSet = new Set(listBranchStaffPoolUserIds(branchId))
+  for (const p of branchPunches) {
+    if (p.branchId === branchId || !p.branchId) teamSet.add(p.userId)
+  }
+  for (const id of extraUserIds) {
+    if (id) teamSet.add(id)
+  }
+  return teamSet
+}
+
+/** Sum branch paid gross on scheduled absent workdays (not SL/VL) for one staff member. */
+export function sumAbsentDayGrossSalesForStaff(input: {
+  salesByDay: Map<string, number>
+  salesFrom: string
+  salesTo: string
+  identityUserIds: string[]
+  presentByDay: Map<string, Set<string>>
+  leaveDateKeys?: Map<string, 'sick' | 'vacation'>
+  payrollAbsentDateKeys?: Set<string>
+  payrollWorkedDateKeys?: Set<string>
+  /** Days before this date in the sales month are not absent-adjusted (2nd-cut roster window). */
+  incentiveAbsentPeriodFrom?: string
+}): number {
+  const ids = input.identityUserIds.filter(Boolean)
+  const leave = input.leaveDateKeys || new Map<string, 'sick' | 'vacation'>()
+  const payrollAbsent = input.payrollAbsentDateKeys
+  const payrollWorked = input.payrollWorkedDateKeys
+  let excludedSales = 0
+  for (const [day, daySales] of input.salesByDay) {
+    if (daySales <= 0) continue
+    if (day < input.salesFrom || day > input.salesTo) continue
+    if (input.incentiveAbsentPeriodFrom && day < input.incentiveAbsentPeriodFrom) continue
+    if (!isPayrollScheduledWorkday(day)) continue
+    if (leave.has(day)) continue
+    if (payrollWorked?.size && payrollWorked.has(day)) continue
+    let absentOnDay = false
+    if (ids.length) {
+      const present = input.presentByDay.get(day)
+      absentOnDay = !ids.some((id) => present?.has(id))
+    } else if (payrollAbsent?.size) {
+      absentOnDay = payrollAbsent.has(day)
+    }
+    if (absentOnDay) excludedSales = round2(excludedSales + daySales)
+  }
+  return excludedSales
+}
+
+/**
+ * Workbook rule: staff = branch CM 1% commission ÷ 2 − 0.5% × absent-day branch gross.
+ * Uses the same sales base and gate as {@link computeClinicManagerCommission}.
+ */
+export function computeStaffCommissionFromCmHalf(input: {
+  branchId: string
+  salesFrom: string
+  salesTo: string
+  identityUserIds: string[]
+  branchPunches: AttendancePunch[]
+  leaveDateKeys?: Map<string, 'sick' | 'vacation'>
+  payrollAbsentDateKeys?: Set<string>
+  payrollWorkedDateKeys?: Set<string>
+  incentiveAbsentPeriodFrom?: string
+}): {
+  branchSales: number
+  cmCommission: number
+  staffBase: number
+  absentDayGross: number
+  staffCommission: number
+} {
+  const empty = {
+    branchSales: 0,
+    cmCommission: 0,
+    staffBase: 0,
+    absentDayGross: 0,
+    staffCommission: 0,
+  }
+  const mgr = computeClinicManagerCommission({
+    branchId: input.branchId,
+    from: input.salesFrom,
+    to: input.salesTo,
+  })
+  if (!mgr.commission) {
+    return { ...empty, branchSales: mgr.branchSales, cmCommission: 0 }
+  }
+  const staffBase = round2(mgr.commission / 2)
+  const salesByDay = paidSalesByDayForBranch(input.branchId, input.salesFrom, input.salesTo)
+  const identityUserIds = [...new Set(input.identityUserIds.filter(Boolean))]
+  const teamSet = branchPoolTeamSet(input.branchId, input.branchPunches, identityUserIds)
+  const presentByDay = presentUserIdsByDay(input.branchPunches, teamSet)
+  const absentDayGross = sumAbsentDayGrossSalesForStaff({
+    salesByDay,
+    salesFrom: input.salesFrom,
+    salesTo: input.salesTo,
+    identityUserIds,
+    presentByDay,
+    leaveDateKeys: input.leaveDateKeys,
+    payrollAbsentDateKeys: input.payrollAbsentDateKeys,
+    payrollWorkedDateKeys: input.payrollWorkedDateKeys,
+    incentiveAbsentPeriodFrom: input.incentiveAbsentPeriodFrom,
+  })
+  const deduction = round2(absentDayGross * STAFF_BRANCH_COMMISSION_RATE)
+  const staffCommission = Math.max(0, round2(staffBase - deduction))
+  return {
+    branchSales: mgr.branchSales,
+    cmCommission: mgr.commission,
+    staffBase,
+    absentDayGross,
+    staffCommission,
+  }
+}
+
+/** Per-staff 0.5% after subtracting branch day sales on scheduled absent days (not SL/VL). */
+export function staffBranchCommissionForUser(input: {
+  branchMonthTotal: number
+  salesByDay: Map<string, number>
+  salesFrom: string
+  salesTo: string
+  identityUserIds: string[]
+  presentByDay: Map<string, Set<string>>
+  leaveDateKeys?: Map<string, 'sick' | 'vacation'>
+  /** Pay-period absent days from payroll row when punch user ids are missing. */
+  payrollAbsentDateKeys?: Set<string>
+  rate?: number
+}): number {
+  const rate = input.rate ?? STAFF_BRANCH_COMMISSION_RATE
+  const ids = input.identityUserIds.filter(Boolean)
+  if (input.branchMonthTotal <= 0) return 0
+
+  const excludedSales = sumAbsentDayGrossSalesForStaff({
+    salesByDay: input.salesByDay,
+    salesFrom: input.salesFrom,
+    salesTo: input.salesTo,
+    identityUserIds: ids,
+    presentByDay: input.presentByDay,
+    leaveDateKeys: input.leaveDateKeys,
+    payrollAbsentDateKeys: input.payrollAbsentDateKeys,
+  })
+  const eligible = Math.max(0, round2(input.branchMonthTotal - excludedSales))
+  return round2(eligible * rate)
+}
+
+/** @deprecated Prefer {@link staffBranchCommissionForUser} — used by parity script example */
 export function staffBranchCommissionFromSalesByDay(input: {
   salesByDay: Map<string, number>
   teamUserIds: string[]
   presentByDay: Map<string, Set<string>>
   rate?: number
 }): Map<string, number> {
-  const rate = input.rate ?? STAFF_BRANCH_COMMISSION_RATE
   let branchMonthTotal = 0
   for (const amt of input.salesByDay.values()) {
     branchMonthTotal = round2(branchMonthTotal + amt)
   }
   const sharesByUserId = new Map<string, number>()
-  if (branchMonthTotal <= 0) return sharesByUserId
-
   for (const userId of input.teamUserIds) {
-    let excludedSales = 0
-    for (const [day, daySales] of input.salesByDay) {
-      if (daySales <= 0) continue
-      if (!isPayrollScheduledWorkday(day)) continue
-      const present = input.presentByDay.get(day)
-      if (present?.has(userId)) continue
-      excludedSales = round2(excludedSales + daySales)
-    }
-    const eligible = Math.max(0, round2(branchMonthTotal - excludedSales))
-    sharesByUserId.set(userId, round2(eligible * rate))
+    const share = staffBranchCommissionForUser({
+      branchMonthTotal,
+      salesByDay: input.salesByDay,
+      salesFrom: '0000-01-01',
+      salesTo: '9999-12-31',
+      identityUserIds: [userId],
+      presentByDay: input.presentByDay,
+      rate: input.rate,
+    })
+    sharesByUserId.set(userId, share)
   }
   return sharesByUserId
 }
@@ -802,15 +944,42 @@ export function listBranchStaffPoolUserIds(branchId: string | null | undefined):
   return [...ids]
 }
 
+export function isPayrollStaffJobTitle(jobTitle: string | null | undefined): boolean {
+  const t = (jobTitle || '').toLowerCase()
+  if (!t) return false
+  if (/clinic manager|branch manager|branch admin|operations manager|\bom\b|franchise/.test(t)) {
+    return false
+  }
+  return /\bstaff\b|aesthetician|nurse|therapist|receptionist/.test(t)
+}
+
+export function isPayrollClinicManagerJobTitle(jobTitle: string | null | undefined): boolean {
+  const t = (jobTitle || '').toLowerCase()
+  return /clinic manager|branch manager|branch admin|franchise/.test(t)
+}
+
+/** Staff-facing logins only (ignore duplicate personal BRANCH_ADMIN kiosk accounts). */
+export function staffPoolIdentityUserIds(linkedUserIds: string[]): string[] {
+  const users = getAccessUsers()
+  const staffIds = linkedUserIds.filter((id) => {
+    const u = users.find((x) => x.id === id)
+    return u && u.role !== 'BRANCH_ADMIN' && u.role !== 'OPERATIONS_MANAGER'
+  })
+  return staffIds.length ? staffIds : linkedUserIds.filter(Boolean)
+}
+
 export function isExcludedFromStaffServicePool(
   userId: string | null | undefined,
   linkedUserIds: string[] = [],
+  options?: { payrollJobTitle?: string | null },
 ): boolean {
+  if (isPayrollStaffJobTitle(options?.payrollJobTitle)) return false
+  if (isPayrollClinicManagerJobTitle(options?.payrollJobTitle)) return true
   if (isExcludedFromMilestoneShare(userId, linkedUserIds)) return true
-  const ids = new Set<string>([...(userId ? [userId] : []), ...linkedUserIds])
-  if (!ids.size) return false
+  const primary = userId || linkedUserIds[0]
+  if (!primary) return false
   for (const u of getAccessUsers()) {
-    if (!ids.has(u.id)) continue
+    if (u.id !== primary) continue
     if (u.role === 'BRANCH_ADMIN' || u.role === 'OPERATIONS_MANAGER') return true
   }
   return false
@@ -884,8 +1053,7 @@ export function servicePackageSalesByDayForBranch(
 }
 
 /**
- * Each staff: 0.5% × (branch paid gross for month − branch sales on scheduled absent days).
- * Branch gross = paid booking totals (services + packages + products).
+ * Branch staff 0.5% shares: CM 1% ÷ 2 per eligible staff, minus absent-day gross × 0.5%.
  */
 export function computeStaffServicePoolSharesByUser(input: {
   branchId: string | null | undefined
@@ -895,7 +1063,7 @@ export function computeStaffServicePoolSharesByUser(input: {
 }): {
   gateSales: number
   gatePassed: boolean
-  /** Branch paid gross in sales window (same base as gate). */
+  /** Branch paid gross (same base as CM 1%). */
   serviceSales: number
   sharesByUserId: Map<string, number>
   unallocatedPool: number
@@ -918,27 +1086,30 @@ export function computeStaffServicePoolSharesByUser(input: {
     return { ...empty, gateSales: gate.gateSales }
   }
 
-  const salesByDay = paidSalesByDayForBranch(input.branchId, input.salesFrom, input.salesTo)
-  let serviceSales = 0
-  for (const amt of salesByDay.values()) serviceSales = round2(serviceSales + amt)
-
-  const teamIds = listBranchStaffPoolUserIds(input.branchId)
-  const teamSet = new Set(teamIds)
-  const presentByDay = presentUserIdsByDay(input.branchPunches, teamSet)
-  const sharesByUserId = staffBranchCommissionFromSalesByDay({
-    salesByDay,
-    teamUserIds: teamIds,
-    presentByDay,
+  const mgr = computeClinicManagerCommission({
+    branchId: input.branchId,
+    from: input.salesFrom,
+    to: input.salesTo,
   })
-
-  if (serviceSales <= 0) {
-    return { ...gate, serviceSales, sharesByUserId, unallocatedPool: 0 }
+  const teamSet = branchPoolTeamSet(input.branchId, input.branchPunches)
+  const teamIds = [...teamSet]
+  const sharesByUserId = new Map<string, number>()
+  for (const userId of teamIds) {
+    if (isExcludedFromStaffServicePool(userId)) continue
+    const { staffCommission } = computeStaffCommissionFromCmHalf({
+      branchId: input.branchId,
+      salesFrom: input.salesFrom,
+      salesTo: input.salesTo,
+      identityUserIds: [userId],
+      branchPunches: input.branchPunches,
+    })
+    sharesByUserId.set(userId, staffCommission)
   }
 
   return {
     gateSales: gate.gateSales,
     gatePassed: true,
-    serviceSales,
+    serviceSales: mgr.branchSales,
     sharesByUserId,
     unallocatedPool: 0,
   }
@@ -951,24 +1122,38 @@ export function computeEmployeeStaffServicePoolShare(input: {
   userId: string | null | undefined
   linkedUserIds?: string[]
   branchPunches: AttendancePunch[]
+  leaveDateKeys?: Map<string, 'sick' | 'vacation'>
+  payrollAbsentDateKeys?: Set<string>
+  payrollWorkedDateKeys?: Set<string>
+  payrollJobTitle?: string | null
+  incentiveAbsentPeriodFrom?: string
 }): number {
-  if (isExcludedFromStaffServicePool(input.userId, input.linkedUserIds)) return 0
-  const result = computeStaffServicePoolSharesByUser({
+  if (
+    isExcludedFromStaffServicePool(input.userId, input.linkedUserIds, {
+      payrollJobTitle: input.payrollJobTitle,
+    })
+  ) {
+    return 0
+  }
+  if (!input.branchId) return 0
+
+  const linked = input.linkedUserIds || []
+  const identityUserIds = isPayrollStaffJobTitle(input.payrollJobTitle)
+    ? staffPoolIdentityUserIds(linked)
+    : [...new Set([...(input.userId ? [input.userId] : []), ...linked])]
+
+  const { staffCommission } = computeStaffCommissionFromCmHalf({
     branchId: input.branchId,
     salesFrom: input.salesFrom,
     salesTo: input.salesTo,
+    identityUserIds,
     branchPunches: input.branchPunches,
+    leaveDateKeys: input.leaveDateKeys,
+    payrollAbsentDateKeys: input.payrollAbsentDateKeys,
+    payrollWorkedDateKeys: input.payrollWorkedDateKeys,
+    incentiveAbsentPeriodFrom: input.incentiveAbsentPeriodFrom,
   })
-  if (!result.gatePassed) return 0
-  const ids = new Set<string>([
-    ...(input.userId ? [input.userId] : []),
-    ...(input.linkedUserIds || []),
-  ])
-  let share = 0
-  for (const id of ids) {
-    share = round2(share + (result.sharesByUserId.get(id) || 0))
-  }
-  return share
+  return staffCommission
 }
 
 /** 10% on staff-tagged paid product lines (separate from the service day pool). */

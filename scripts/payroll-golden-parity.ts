@@ -13,6 +13,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TOLERANCE = 0.02
 const PERIOD = { from: '2026-11-16', to: '2026-11-30' }
 
+/** Same sales fetch window as Branch Salary on 2nd semi-monthly cut. */
+function incentiveSalesWindow(periodFrom: string, periodTo: string) {
+  const month = periodTo.slice(0, 7)
+  const [, mm] = month.split('-').map(Number)
+  const monthLast = new Date(Date.UTC(Number(month.slice(0, 4)), mm!, 0)).getUTCDate()
+  const day = Number(periodTo.slice(8, 10))
+  if (day >= 16) {
+    return { from: `${month}-01`, to: `${month}-${String(monthLast).padStart(2, '0')}` }
+  }
+  return { from: periodFrom, to: periodTo }
+}
+
 function polyfillLocalStorage() {
   const store = new Map<string, string>()
   globalThis.localStorage = {
@@ -73,6 +85,50 @@ async function runStaffBranchCommissionSpecExample() {
   console.log('Staff branch 0.5% spec example (2M, 100k absent day): OK')
 }
 
+async function runCmHalfGoldenChecks() {
+  const { PAYROLL_GOLDEN_NOV_2026 } = await import('../src/fixtures/payrollGoldenFixture.ts')
+  const employees = PAYROLL_GOLDEN_NOV_2026.employees as Array<{
+    section: string
+    staff: string
+    position: string
+    daysAbsent: number
+    managerIncentives: number
+    staffServicePool: number
+  }>
+  const cmBySection = new Map<string, number>()
+  for (const e of employees) {
+    const cur = cmBySection.get(e.section) ?? 0
+    cmBySection.set(e.section, Math.max(cur, e.managerIncentives))
+  }
+  let issues = 0
+  for (const e of employees) {
+    if (e.staffServicePool <= 0) continue
+    const cm = cmBySection.get(e.section) ?? 0
+    if (cm <= 0) continue
+    const half = Math.round((cm / 2) * 100) / 100
+    if (e.daysAbsent > 0 && e.staffServicePool >= half + TOLERANCE) {
+      console.error(
+        `[cm-half] ${e.staff}: absent staff pool ${e.staffServicePool} should be below CM/2 ${half}`,
+      )
+      issues++
+    }
+  }
+  const heidi = employees.find((e) => e.staff === 'Heidi Reyes')
+  if (heidi && heidi.staffServicePool > 0) {
+    const cm = cmBySection.get(heidi.section) ?? 0
+    const half = Math.round((cm / 2) * 100) / 100
+    const expected = Math.round((half - 0.005 * 24_050) * 100) / 100
+    if (!near(heidi.staffServicePool, expected)) {
+      console.error(
+        `[cm-half] Heidi Reyes: staff ${heidi.staffServicePool} expected ${expected} (CM/2 − 0.005×24050)`,
+      )
+      issues++
+    }
+  }
+  if (issues > 0) fail(`CM÷2 golden checks failed (${issues})`)
+  console.log('Golden CM÷2 staff commission rules: OK')
+}
+
 async function runFixtureChecks() {
   const { PAYROLL_GOLDEN_NOV_2026, goldenIncentiveBundle, workbookStyleNetPay } = await import(
     '../src/fixtures/payrollGoldenFixture.ts'
@@ -110,25 +166,21 @@ async function runFixtureChecks() {
   console.log(`Fixture checks passed for ${PAYROLL_GOLDEN_NOV_2026.employees.length} employees.`)
 }
 
-function loadDotEnv() {
+/** Load `.env` and patch `import.meta.env` before any `@/lib/supabase` import (module caches config). */
+function bootstrapScriptEnv() {
   for (const rel of ['.env', '.env.local']) {
     const p = path.join(ROOT, rel)
     if (!fs.existsSync(p)) continue
     for (const line of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
       const m = line.match(/^([A-Z0-9_]+)=(.*)$/)
-      if (!m || process.env[m[1]]) continue
+      if (!m) continue
       let v = m[2] ?? ''
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
         v = v.slice(1, -1)
       }
-      process.env[m[1]] = v
+      if (!process.env[m[1]]) process.env[m[1]] = v
     }
   }
-}
-
-async function runLiveCompare() {
-  polyfillLocalStorage()
-  loadDotEnv()
   const meta = import.meta as ImportMeta & { env?: Record<string, string | boolean> }
   Object.defineProperty(import.meta, 'env', {
     value: {
@@ -141,7 +193,9 @@ async function runLiveCompare() {
     },
     configurable: true,
   })
+}
 
+async function runLiveCompare() {
   const { isHeadOfficeStaffPerson } = await import('../src/constants/headOfficeStaff.ts')
   const { payrollSpreadsheetLabels } = await import('../src/constants/payrollSpreadsheetExport.ts')
   const { goldenEmployeeByName } = await import('../src/fixtures/payrollGoldenFixture.ts')
@@ -156,14 +210,23 @@ async function runLiveCompare() {
   const { getBranches } = await import('../src/services/branchService.ts')
 
   if (!isSupabaseConfigured || !supabase) {
-    fail('Supabase not configured — skip --live or add VITE_* to .env')
+    const hasUrl = Boolean(process.env.VITE_SUPABASE_URL)
+    const hasKey = Boolean(process.env.VITE_SUPABASE_ANON_KEY)
+    fail(
+      `Supabase not configured — set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in ${path.join(ROOT, '.env')} (loaded: url=${hasUrl}, key=${hasKey}). If .env is correct, ensure bootstrapScriptEnv runs before service imports.`,
+    )
   }
   const email = process.env.IMAJICA_HQ_EMAIL || 'imajica-admin@gmail.com'
   const password = process.env.IMAJICA_HQ_PASSWORD || 'Imajica123'
   const { error: loginError } = await supabase.auth.signInWithPassword({ email, password })
   if (loginError) fail(`Login failed: ${loginError.message}`)
 
-  await Promise.all([preloadSalesData({ force: true }), preloadPlanBIncentives(), preloadAccessUsers()])
+  const salesWindow = incentiveSalesWindow(PERIOD.from, PERIOD.to)
+  await Promise.all([
+    preloadSalesData({ ...salesWindow, force: true }),
+    preloadPlanBIncentives(),
+    preloadAccessUsers(),
+  ])
   const rows = await computeAttendancePayroll(PERIOD.from, PERIOD.to)
   const branches = await getBranches()
   const branchIds = branches.map((b) => b.id)
@@ -237,7 +300,9 @@ async function runLiveCompare() {
 
 async function main() {
   polyfillLocalStorage()
+  bootstrapScriptEnv()
   await runStaffBranchCommissionSpecExample()
+  await runCmHalfGoldenChecks()
   await runFixtureChecks()
   if (process.argv.includes('--live')) {
     await runLiveCompare()

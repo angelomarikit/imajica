@@ -7,10 +7,10 @@
 export const BRANCH_COMMISSION_SALES_GATE = 500_000
 
 /**
- * Staff branch commission: 0.5% of that branch’s paid booking gross
- * (services + packages + products), per eligible staff.
- * Each person: `rate × (branchMonthTotal − Σ branch sales on their scheduled absent days)`.
- * CM/OM use the 1% column only.
+ * Staff branch commission (workbook):
+ * `branchCmCommission ÷ 2 − STAFF_BRANCH_COMMISSION_RATE × Σ absent-day branch gross`
+ * where branch CM commission = same 1% peso as Clinic Manager Incentives column.
+ * CM/OM rows: staff column = 0.
  */
 export const STAFF_BRANCH_COMMISSION_RATE = 0.005
 
@@ -24,9 +24,9 @@ export const STAFF_PRODUCT_COMMISSION_RATE = 0.1
  * Semi-monthly pay period vs incentive sales window:
  * - Basic pay, late, OT: selected `periodFrom`–`periodTo` only.
  * - Staff 0.5%, product 10%, CM/OM 1%: **full calendar month** containing `periodTo` when 2nd cut (16–end).
- * - Exclude `lead_source = Migration` from all sales-based incentives where line-level data is used.
- * - Staff 0.5% uses paid booking `payment` totals by branch and Manila day (all line types).
- * - Product 10% uses clinic-recognized product line totals on staff-tagged paid bookings.
+ * - Staff 0.5%: half of branch CM 1% amount, minus 0.5% × branch paid gross on each scheduled absent day (SL/VL excluded).
+ * - CM 1% / staff base: paid booking `payment` totals (services + packages + products).
+ * - Product 10%: clinic-recognized product line totals on staff-tagged paid bookings.
  * - Plan B: manual `plan_b_incentives` per staff/month (not auto from ₱500k).
  */
 

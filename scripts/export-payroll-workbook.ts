@@ -138,8 +138,17 @@ async function main() {
   const { error: loginError } = await supabase.auth.signInWithPassword({ email, password })
   if (loginError) throw new Error(`Supabase login failed: ${loginError.message}`)
 
+  const month = to.slice(0, 7)
+  const [yy, mm] = month.split('-').map(Number)
+  const monthLast = new Date(Date.UTC(yy!, mm!, 0)).getUTCDate()
+  const salesTo =
+    Number(to.slice(8, 10)) >= 16
+      ? `${month}-${String(monthLast).padStart(2, '0')}`
+      : to
+  const salesFrom = Number(to.slice(8, 10)) >= 16 ? `${month}-01` : from
+
   await Promise.all([
-    preloadSalesData({ force: true }),
+    preloadSalesData({ from: salesFrom, to: salesTo, force: true }),
     preloadPlanBIncentives(),
     preloadPayslips(),
     preloadPayrollLeaveAdjustments(),

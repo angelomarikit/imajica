@@ -1,13 +1,13 @@
 {
-  "sourceFile": "imajica-payroll-2026-11-16-2026-11-30 (1).xlsx",
+  "sourceFile": "asd.xlsx",
   "period": {
     "from": "2026-11-16",
     "to": "2026-11-30"
   },
   "shiftLabel": "Tue–Sun 9:45 – 19:00",
   "reconciliationNotes": [
-    "Net Pay in workbook often omits OT and may omit statutory from net while Total Deductions includes SSS/Pag-IBIG/PhilHealth.",
-    "Compare app export using payrollSpreadsheetNetPay rule in payrollGoldenFixture.ts."
+    "Generated from client workbook — statutory SSS+MPF, Pag-IBIG, PhilHealth are source of truth.",
+    "Net Pay in workbook often omits OT while Total Deductions includes statutory."
   ],
   "employees": [
     {

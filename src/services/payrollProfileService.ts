@@ -2,6 +2,7 @@
  * HR-editable payroll master profiles (recurring deductions & benefits).
  * Salary / payslips read the same merged roster via getPayrollRoster().
  */
+import { applyWorkbookStatutoryToEmployee } from '@/constants/payrollNov2026WorkbookStatutory'
 import {
   PAYROLL_DEFAULT_SHIFT,
   PAYROLL_ROSTER_SEED,
@@ -349,7 +350,8 @@ function mergeProfiles(base: PayrollProfileRecord[]): PayrollProfileRecord[] {
 
 /** Sync roster used by salary / attendance payroll. */
 export function getMergedPayrollRoster(): PayrollRosterEmployee[] {
-  return mergeProfiles(seedAsProfiles()).map((p) => ({
+  return mergeProfiles(seedAsProfiles()).map((p) =>
+    applyWorkbookStatutoryToEmployee({
     id: p.id,
     firstName: p.firstName,
     middleName: p.middleName,
@@ -388,7 +390,8 @@ export function getMergedPayrollRoster(): PayrollRosterEmployee[] {
     otherDeduction: p.otherDeduction,
     allowance: p.allowance,
     benefits: p.benefits ?? [],
-  }))
+    }),
+  )
 }
 
 export function getMergedPayrollProfiles(): PayrollProfileRecord[] {

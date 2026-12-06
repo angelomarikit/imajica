@@ -299,6 +299,11 @@ export async function setLeaveCredits(input: {
   })
 }
 
+/** Synchronous read of cached leave requests (after {@link listLeaveRequests} preload). */
+export function getLeaveRequestsCache(): LeaveRequest[] {
+  return readRequests()
+}
+
 export async function listLeaveRequests(opts?: {
   userId?: string
   branchId?: string | null

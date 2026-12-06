@@ -43,7 +43,11 @@ import { subscribePayrollProfiles } from '@/services/payrollProfileService'
 import { buildPayslipDocument, type BuiltPayslip } from '@/services/payslipCompute'
 import { gatherPayslipIncentives } from '@/services/payslipIncentives'
 import { payrollSpreadsheetLabels } from '@/constants/payrollSpreadsheetExport'
-import { buildPayrollSheetRows, splitIncentivesForExport } from '@/utils/payrollExcelExport'
+import {
+  buildPayrollSheetRows,
+  payrollNetWithIncentives,
+  splitIncentivesForExport,
+} from '@/utils/payrollExcelExport'
 import {
   deletePayslip,
   listPayslipsForStaff,
@@ -134,7 +138,7 @@ function sumIncentives(
     incentives: Math.round(total * 100) / 100,
     staffCommission: inc.staffSalesCommission,
     netDeductions,
-    netWithIncentives: Math.round((row.netPay + total) * 100) / 100,
+    netWithIncentives: payrollNetWithIncentives(row, exportSplit),
     exportIncentives: exportSplit,
     incentiveBundle: inc,
   }
@@ -283,7 +287,18 @@ export function AttendancePayrollPage({
   }, [from, to, branchKey])
 
   useEffect(() => {
-    void preloadSalesData({ lookbackDays: 31 }).then(() => setSalesTick((n) => n + 1))
+    const month = to.slice(0, 7)
+    const [yy, mm] = month.split('-').map(Number)
+    const monthLast = new Date(Date.UTC(yy!, mm!, 0)).getUTCDate()
+    const salesTo =
+      Number(to.slice(8, 10)) >= 16
+        ? `${month}-${String(monthLast).padStart(2, '0')}`
+        : to
+    const salesFrom =
+      Number(to.slice(8, 10)) >= 16 ? `${month}-01` : from
+    void preloadSalesData({ from: salesFrom, to: salesTo, force: true }).then(() =>
+      setSalesTick((n) => n + 1),
+    )
     void preloadPlanBIncentives().then(() => setSalesTick((n) => n + 1))
     void preloadPayslips()
     void preloadAccessUsers().then(() => setSalesTick((n) => n + 1))
@@ -293,7 +308,7 @@ export function AttendancePayrollPage({
       unsubSales()
       unsubPlanB()
     }
-  }, [])
+  }, [from, to])
 
   const payrollRows = useMemo(() => {
     void salesTick
@@ -763,7 +778,18 @@ function HrPayslipPreview({
   }, [])
 
   useEffect(() => {
-    void preloadSalesData({ lookbackDays: 31 }).then(() => setSalesTick((n) => n + 1))
+    const month = periodTo.slice(0, 7)
+    const [yy, mm] = month.split('-').map(Number)
+    const monthLast = new Date(Date.UTC(yy!, mm!, 0)).getUTCDate()
+    const salesTo =
+      Number(periodTo.slice(8, 10)) >= 16
+        ? `${month}-${String(monthLast).padStart(2, '0')}`
+        : periodTo
+    const salesFrom =
+      Number(periodTo.slice(8, 10)) >= 16 ? `${month}-01` : periodFrom
+    void preloadSalesData({ from: salesFrom, to: salesTo, force: true }).then(() =>
+      setSalesTick((n) => n + 1),
+    )
     void preloadPlanBIncentives().then(() => setSalesTick((n) => n + 1))
     void preloadAccessUsers().then(() => setSalesTick((n) => n + 1))
     const unsubSales = subscribeSalesData(() => setSalesTick((n) => n + 1))
@@ -772,7 +798,7 @@ function HrPayslipPreview({
       unsubSales()
       unsubPlanB()
     }
-  }, [])
+  }, [periodFrom, periodTo])
 
   useEffect(() => {
     let cancelled = false

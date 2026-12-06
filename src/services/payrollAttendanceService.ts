@@ -1,3 +1,4 @@
+import { applyWorkbookStatutoryToEmployee } from '@/constants/payrollNov2026WorkbookStatutory'
 import {
   PAYROLL_DEFAULT_SHIFT,
   STANDARD_WORK_HOURS_PER_DAY,
@@ -181,7 +182,8 @@ export type AttendancePayrollRow = {
  * Staff often have both a team email and an @imajica.com kiosk email with different UUIDs —
  * attendance punches live on one of them; we must include all.
  */
-function resolveUserIds(employee: PayrollRosterEmployee): string[] {
+/** Login/kiosk user ids for a payroll roster row (same logic as timeclock matching). */
+export function resolvePayrollEmployeeUserIds(employee: PayrollRosterEmployee): string[] {
   const users = getAccessUsers()
   const emails = new Set(
     [employee.email, ...employee.matchEmails].map(normalizeEmail).filter(Boolean),
@@ -318,7 +320,7 @@ function buildRow(
     leaveManualOverride?: boolean
   },
 ): AttendancePayrollRow {
-  const matchedIds = resolveUserIds(employee)
+  const matchedIds = resolvePayrollEmployeeUserIds(employee)
   const idSet = new Set(matchedIds)
   const userPunches = matchedIds.length
     ? punches.filter((p) => idSet.has(p.userId))
@@ -465,7 +467,7 @@ function buildRow(
 const ALL_CLINIC_BRANCH_IDS = [...Object.values(BRANCH_IDS), HQ_SENTINEL_BRANCH_ID]
 
 function profileToRosterEmployee(p: PayrollProfileRecord): PayrollRosterEmployee {
-  return {
+  return applyWorkbookStatutoryToEmployee({
     id: p.id,
     firstName: p.firstName,
     middleName: p.middleName,
@@ -504,7 +506,7 @@ function profileToRosterEmployee(p: PayrollProfileRecord): PayrollRosterEmployee
     otherDeduction: p.otherDeduction,
     allowance: p.allowance,
     benefits: p.benefits ?? [],
-  }
+  })
 }
 
 /**
@@ -550,7 +552,7 @@ export async function computeAttendancePayroll(
       ) {
         return true
       }
-      const ids = resolveUserIds(e)
+      const ids = resolvePayrollEmployeeUserIds(e)
       return ids.some((id) => punchUserIds.has(id))
     })
   }
@@ -567,7 +569,7 @@ export async function computeAttendancePayroll(
     ) {
       continue
     }
-    for (const id of resolveUserIds(e)) headOfficeUserIds.add(id)
+    for (const id of resolvePayrollEmployeeUserIds(e)) headOfficeUserIds.add(id)
   }
   let punches = branchPunches
   if (headOfficeUserIds.size) {
@@ -583,7 +585,7 @@ export async function computeAttendancePayroll(
 
   return roster
     .map((employee) => {
-      const userIds = resolveUserIds(employee)
+      const userIds = resolvePayrollEmployeeUserIds(employee)
       const emails = [employee.email, ...employee.matchEmails]
       const auto = countApprovedLeaveInPeriod({
         userIds,

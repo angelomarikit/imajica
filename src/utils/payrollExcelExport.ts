@@ -47,6 +47,14 @@ export function splitIncentivesForExport(bundle: PayslipIncentiveBundle): Payrol
   }
 }
 
+/** Same take-home as Branch Salary UI (basic net after deductions + all incentive columns). */
+export function payrollNetWithIncentives(
+  row: AttendancePayrollRow,
+  inc: PayrollExportIncentives,
+): number {
+  return round2(row.netPay + inc.totalIncentivePay)
+}
+
 export function payrollMoneyColumns(
   row: AttendancePayrollRow,
   inc: PayrollExportIncentives,
@@ -61,15 +69,12 @@ export function payrollMoneyColumns(
       row.statutoryTotal +
       (row.benefitsDeduction || 0),
   )
-  const netPayInclOtIncentives = round2(
-    row.grossPay +
-      (row.overtimePay || 0) +
-      (row.leavePay || 0) +
-      (row.allowance || 0) +
-      inc.totalIncentivePay,
-  )
-  const totalSalaryWithDeductions = round2(netPayInclOtIncentives - totalDeductions)
-  return { totalDeductions, netPayInclOtIncentives, totalSalaryWithDeductions }
+  const netPayInclOtIncentives = payrollNetWithIncentives(row, inc)
+  return {
+    totalDeductions,
+    netPayInclOtIncentives,
+    totalSalaryWithDeductions: netPayInclOtIncentives,
+  }
 }
 
 const EXPORT_HEADERS = [
@@ -105,6 +110,13 @@ const EXPORT_HEADERS = [
   'Net Pay (incl. OT + incentives)',
   'Total Salary (With Deductions)',
 ] as const
+
+function exportTotalsRow(label: string, amount: number): (string | number)[] {
+  const row: (string | number)[] = Array.from({ length: EXPORT_HEADERS.length }, () => '')
+  row[0] = label
+  row[EXPORT_HEADERS.length - 1] = round2(amount)
+  return row
+}
 
 function branchSectionTitle(branchLabel: string): string {
   const first = (branchLabel || 'Branch').split(',')[0]?.trim() || 'Branch'
@@ -189,6 +201,7 @@ export function buildPayrollSheetRows(
     if (ka !== kb) return ka - kb
     return a.localeCompare(b)
   })
+  let organizationNet = 0
   for (const branchKey of branchKeys) {
     const group = [...byBranch.get(branchKey)!].sort((a, b) => {
       const oa = payrollSpreadsheetRowSortKey({
@@ -226,38 +239,12 @@ export function buildPayrollSheetRows(
       branchTotal += money.totalSalaryWithDeductions
       out.push(dataRow(item.row, item.inc, money))
     }
-    out.push([
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      'TOTAL',
-      round2(branchTotal),
-    ])
+    out.push(exportTotalsRow('BRANCH TOTAL', branchTotal))
+    organizationNet = round2(organizationNet + branchTotal)
     out.push([])
+  }
+  if (items.length > 0) {
+    out.push(exportTotalsRow('NET PAYROLL (matches Branch Salary UI)', organizationNet))
   }
   return out
 }

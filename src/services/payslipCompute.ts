@@ -189,15 +189,15 @@ export function buildPayslipDocument(input: {
     lines.push({
       id: 'staff-commission',
       kind: inc.staffSalesCommission > 0 ? 'incentive' : 'info',
-      label: 'Staff commission (0.5% branch gross)',
+      label: 'Staff commission (½ branch CM 1%)',
       computation:
         inc.commissionGatePassed && inc.staffServiceSales > 0
-          ? `${inc.staffServiceSales.toLocaleString('en-PH', {
+          ? `Branch CM sales ${inc.staffServiceSales.toLocaleString('en-PH', {
               style: 'currency',
               currency: 'PHP',
-            })} branch paid sales (services + packages + products) · ${(STAFF_BRANCH_COMMISSION_RATE * 100).toFixed(1)}% minus absent-day branch sales`
+            })} · half of clinic manager 1% minus ${(STAFF_BRANCH_COMMISSION_RATE * 100).toFixed(1)}% × absent-day gross`
           : inc.commissionGatePassed
-            ? `No qualifying branch sales · ${(STAFF_BRANCH_COMMISSION_RATE * 100).toFixed(1)}%`
+            ? `No qualifying branch sales · staff = CM 1% ÷ 2`
             : 'Gate not reached this month',
       amount: round2(inc.staffSalesCommission),
       includeInTotal: inc.staffSalesCommission > 0,
