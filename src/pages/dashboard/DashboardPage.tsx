@@ -933,19 +933,25 @@ function BranchOpsDashboard() {
   const lastCashFocusBumpRef = useRef(0)
   const cashLedgerOpenRef = useRef(false)
 
+  const ledgerFetchGenRef = useRef(0)
   const loadCashLedger = useCallback(async () => {
     if (!cashBranchId) return
+    const gen = ++ledgerFetchGenRef.current
     setCashLedgerLoading(true)
     try {
       const data = await fetchBranchCashOnHandLedger({
         branchId: cashBranchId,
         toDay: manilaDateKey(),
       })
+      if (gen !== ledgerFetchGenRef.current) return
       setCashLedger(data)
     } finally {
-      setCashLedgerLoading(false)
+      if (gen === ledgerFetchGenRef.current) setCashLedgerLoading(false)
     }
   }, [cashBranchId])
+
+  const loadCashLedgerRef = useRef(loadCashLedger)
+  loadCashLedgerRef.current = loadCashLedger
 
   useEffect(() => {
     cashLedgerOpenRef.current = cashLedgerOpen
@@ -954,35 +960,35 @@ function BranchOpsDashboard() {
   useEffect(() => {
     const refreshSales = () => setSales(getSales())
     const refreshClients = () => setClients(getClients())
-    const refreshExpenses = () => {
+    /** Preload already emit()s — listener must only sync cache, not preload again (infinite loop). */
+    const syncExpensesFromCache = () => {
+      setExpenses(getExpenses())
+      setCashTick((n) => n + 1)
+      if (cashLedgerOpenRef.current) void loadCashLedgerRef.current()
+    }
+    const refreshExpensesFromServer = () => {
       void preloadExpensesFromSupabase(
         scopeBranchId ? { branchId: scopeBranchId } : undefined,
-      ).then(() => {
-        setExpenses(getExpenses())
-        setCashTick((n) => n + 1)
-        if (cashLedgerOpenRef.current) void loadCashLedger()
-      })
+      ).then(() => syncExpensesFromCache())
     }
     const refreshAppts = () => {
       void listUpcomingAppointments(8).then(setAppointments)
     }
     // Cards use SQL summary RPC. Light ops warm-cache only (no Migration / JSON dump).
     void preloadClientsFromSupabase().then(refreshClients)
-    void preloadExpensesFromSupabase(
-      scopeBranchId ? { branchId: scopeBranchId } : undefined,
-    ).then(() => refreshExpenses())
+    void refreshExpensesFromServer()
     refreshSales()
     refreshClients()
     refreshAppts()
     const unsubs = [
       subscribeSalesData(refreshSales),
       subscribeClients(refreshClients),
-      subscribeExpenses(refreshExpenses),
+      subscribeExpenses(syncExpensesFromCache),
       subscribeAppointments(refreshAppts),
       subscribeCashDrawer(() => setCashTick((n) => n + 1)),
     ]
     return () => unsubs.forEach((u) => u())
-  }, [scopeBranchId, loadCashLedger])
+  }, [scopeBranchId])
 
   useEffect(() => {
     const cashDay = manilaDateKey()
