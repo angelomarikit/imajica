@@ -133,6 +133,76 @@ function cashCarriedOverCaption(cash: {
   return biz
 }
 
+function shiftDateKeyLocal(dateKey: string, deltaDays: number) {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  const utc = new Date(Date.UTC(y!, m! - 1, d! + deltaDays))
+  return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`
+}
+
+function expenseMatchesCashBranchId(
+  expenseBranchId: string | undefined,
+  cashBranchId: string,
+): boolean {
+  if (!expenseBranchId) return false
+  const expenseCanon = resolveCashOnHandBranchId(expenseBranchId) ?? expenseBranchId
+  const cashCanon = resolveCashOnHandBranchId(cashBranchId) ?? cashBranchId
+  return expenseCanon === cashCanon
+}
+
+/** Branch expenses marked deduct-cash on a calendar expense_date (matches COH + ledger). */
+function branchDeductExpensesOnDay(
+  expenses: OperationalExpense[],
+  branchId: string,
+  day: string,
+): number {
+  return expenses
+    .filter(
+      (e) =>
+        e.scope === 'branch' &&
+        e.status === 'active' &&
+        e.deductCash &&
+        e.expenseDate === day &&
+        expenseMatchesCashBranchId(e.branchId, branchId),
+    )
+    .reduce((n, e) => n + (e.amount || 0), 0)
+}
+
+function augmentCashLedgerWithClientExpenses(
+  ledger: BranchCashOnHandLedger,
+  expenses: OperationalExpense[],
+  branchId: string,
+): BranchCashOnHandLedger {
+  if (!ledger.rows.length) return ledger
+  const rowsAsc = [...ledger.rows]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((row) => ({ ...row }))
+  let balance = 0
+  for (let i = 0; i < rowsAsc.length; i++) {
+    const row = rowsAsc[i]!
+    const clientExp = branchDeductExpensesOnDay(expenses, branchId, row.date)
+    if (clientExp > row.expenseCashOut) row.expenseCashOut = clientExp
+    if (i === 0) {
+      balance = Math.max(
+        0,
+        row.runningEnding -
+          row.cashIn +
+          row.expenseCashOut +
+          row.doctorFeesCashDay +
+          row.manualDeducted,
+      )
+    }
+    balance = Math.max(
+      0,
+      balance + row.cashIn - row.expenseCashOut - row.doctorFeesCashDay - row.manualDeducted,
+    )
+    row.runningEnding = balance
+  }
+  return {
+    ...ledger,
+    rows: rowsAsc.sort((a, b) => b.date.localeCompare(a.date)),
+  }
+}
+
 function initials(name: unknown) {
   const parts = safeName(name, '—').split(/\s+/).filter(Boolean)
   if (parts.length >= 2) return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase()
@@ -939,11 +1009,14 @@ function BranchOpsDashboard() {
     const gen = ++ledgerFetchGenRef.current
     setCashLedgerLoading(true)
     try {
-      const data = await fetchBranchCashOnHandLedger({
+      let data = await fetchBranchCashOnHandLedger({
         branchId: cashBranchId,
         toDay: manilaDateKey(),
       })
       if (gen !== ledgerFetchGenRef.current) return
+      if (data) {
+        data = augmentCashLedgerWithClientExpenses(data, getExpenses(), cashBranchId)
+      }
       setCashLedger(data)
     } finally {
       if (gen === ledgerFetchGenRef.current) setCashLedgerLoading(false)
@@ -1154,12 +1227,9 @@ function BranchOpsDashboard() {
 
   function expenseMatchesCashBranch(
     expenseBranchId: string | undefined,
-    cashBranchId: string,
+    cashBranch: string,
   ): boolean {
-    if (!expenseBranchId) return false
-    const expenseCanon = resolveCashOnHandBranchId(expenseBranchId) ?? expenseBranchId
-    const cashCanon = resolveCashOnHandBranchId(cashBranchId) ?? cashBranchId
-    return expenseCanon === cashCanon
+    return expenseMatchesCashBranchId(expenseBranchId, cashBranch)
   }
 
   useEffect(() => {
@@ -1169,7 +1239,7 @@ function BranchOpsDashboard() {
 
     async function legacyBranchState(branchId: string): Promise<BranchCashOnHandState | null> {
       const epochDate = cashOnHandEpochForBranch(branchId)
-      const loopStart = epochDate ?? shiftDateKey(cashDay, -90)
+      const loopStart = epochDate ?? shiftDateKeyLocal(cashDay, -90)
       // Ensure every cash_drawer_days deduction from loopStart..cashDay is loaded
       // before summing carry (prevents dropping remittances older than 14 days).
       await preloadCashDrawer({ scopes: [branchId], from: loopStart, to: cashDay })
@@ -1181,7 +1251,7 @@ function BranchOpsDashboard() {
       if (cashIn == null) return null
       let carry = 0
       if (priorCashDay >= loopStart) {
-        for (let d = loopStart; d <= priorCashDay; d = shiftDateKey(d, 1)) {
+        for (let d = loopStart; d <= priorCashDay; d = shiftDateKeyLocal(d, 1)) {
         const [dayCash, dayDoctor] = await Promise.all([
           d === priorCashDay && priorCashIn != null
             ? Promise.resolve(priorCashIn)
@@ -1214,6 +1284,15 @@ function BranchOpsDashboard() {
         )
         .reduce((n, e) => n + (e.amount || 0), 0)
       const doctorFeesCashDay = doctorFees ?? 0
+      const priorDayExpenseCashOut = expenses
+        .filter(
+          (e) =>
+            e.expenseDate === priorCashDay &&
+            e.status === 'active' &&
+            e.deductCash &&
+            expenseMatchesCashBranch(e.branchId, branchId),
+        )
+        .reduce((n, e) => n + (e.amount || 0), 0)
       const ending = Math.max(
         0,
         beginning + cashIn - expenseCashOut - manualDeducted - doctorFeesCashDay,
@@ -1236,18 +1315,12 @@ function BranchOpsDashboard() {
         priorDayComputedCash: priorCashIn ?? 0,
         cashOnHandEpoch: cashOnHandEpochForBranch(branchId),
         priorDayDoctorFees: 0,
-        priorDayExpenseCashOut: 0,
+        priorDayExpenseCashOut,
         priorDayEnding: beginning,
         priorDayConfirmedEnding: null,
         priorDayComputedEnding: beginning,
         carryReconcileGap: 0,
       }
-    }
-
-    function shiftDateKey(dateKey: string, deltaDays: number) {
-      const [y, m, d] = dateKey.split('-').map(Number)
-      const utc = new Date(Date.UTC(y, m - 1, d + deltaDays))
-      return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`
     }
 
     if (showCompanyCashOnHand) {
@@ -1277,7 +1350,21 @@ function BranchOpsDashboard() {
       })
       if (cancelled) return
       if (result.state) {
-        setBranchCashState(result.state)
+        const legacy = await legacyBranchState(cashBranchId)
+        if (cancelled) return
+        if (legacy) {
+          setBranchCashState({
+            ...result.state,
+            beginning: legacy.beginning,
+            ending: legacy.ending,
+            expenseCashOut: legacy.expenseCashOut,
+            priorDayExpenseCashOut: legacy.priorDayExpenseCashOut,
+            priorDayEnding: legacy.beginning,
+            beginningSource: 'automated_till+expenses',
+          })
+        } else {
+          setBranchCashState(result.state)
+        }
         setCohFromCache(result.fromCache === true)
         setCashOnHandError(null)
         return
@@ -1578,12 +1665,9 @@ function BranchOpsDashboard() {
       }
     }
 
-    if (branchCashState && !showCompanyCashOnHand) {
+    if (branchCashState && !showCompanyCashOnHand && cashBranchId) {
       const {
-        beginning,
-        ending,
         cashIn,
-        expenseCashOut,
         doctorFeesCashDay,
         manualDeducted,
         unclosedDays,
@@ -1592,6 +1676,23 @@ function BranchOpsDashboard() {
         lastConfirmedDate,
         beginningSource,
       } = branchCashState
+      const clientTodayDeduct = branchDeductExpensesOnDay(scopedExpenses, cashBranchId, cashDay)
+      const clientPriorDeduct = branchDeductExpensesOnDay(
+        scopedExpenses,
+        cashBranchId,
+        priorCashDay,
+      )
+      const priorGap = Math.max(
+        0,
+        clientPriorDeduct - branchCashState.priorDayExpenseCashOut,
+      )
+      const todayGap = Math.max(0, clientTodayDeduct - branchCashState.expenseCashOut)
+      const beginning = Math.max(0, branchCashState.beginning - priorGap)
+      const expenseCashOut = branchCashState.expenseCashOut + todayGap
+      const ending = Math.max(
+        0,
+        branchCashState.ending - priorGap - todayGap,
+      )
       const deducted = expenseCashOut + manualDeducted + doctorFeesCashDay
       return {
         beginning,
@@ -1611,7 +1712,10 @@ function BranchOpsDashboard() {
         carriedBalance,
         priorDayComputedCash,
         priorDayDoctorFees: branchCashState.priorDayDoctorFees,
-        priorDayExpenseCashOut: branchCashState.priorDayExpenseCashOut,
+        priorDayExpenseCashOut: Math.max(
+          branchCashState.priorDayExpenseCashOut,
+          clientPriorDeduct,
+        ),
         priorDayEnding: branchCashState.priorDayEnding,
         priorDayConfirmedEnding: branchCashState.priorDayConfirmedEnding,
         priorDayComputedEnding: branchCashState.priorDayComputedEnding,
@@ -1650,6 +1754,8 @@ function BranchOpsDashboard() {
   }, [
     cashScope,
     cashTick,
+    cashBranchId,
+    scopedExpenses,
     showCompanyCashOnHand,
     companyCashScopes,
     orgCashState,
