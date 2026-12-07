@@ -3,7 +3,11 @@ import { BRANCH_IDS } from '@/constants/teamAccountsSeed'
 import { cashBusinessDayBounds } from '@/services/cashDrawerService'
 import { clinicNameKey } from '@/services/branchService'
 import { requireSupabaseSession, softRefreshSupabaseSession } from '@/utils/supabaseSession'
-import { markSupabaseOp, shouldThrottleSupabaseOp } from '@/utils/supabaseLoadThrottle'
+import {
+  clearCohThrottleForBranch,
+  markSupabaseOp,
+  shouldThrottleSupabaseOp,
+} from '@/utils/supabaseLoadThrottle'
 
 export type BranchDashboardSalesSummary = {
   ok: boolean
@@ -104,6 +108,7 @@ export function invalidateCohSnapshotsForBranch(branchId: string) {
   } catch {
     /* private mode */
   }
+  clearCohThrottleForBranch(branchId)
 }
 
 export async function refreshCashOnHandAfterExpense(input: {
@@ -565,6 +570,8 @@ function mapBranchCashOnHandState(raw: Record<string, unknown>): BranchCashOnHan
 export async function fetchBranchCashOnHandState(input: {
   branchId: string
   cashDay: string
+  /** Skip cross-tab cache when expenses or drawer changed. */
+  force?: boolean
 }): Promise<BranchCashOnHandFetchResult> {
   if (!isSupabaseConfigured || !supabase || !input.branchId || !input.cashDay) {
     return { state: null, failure: 'other', message: 'Supabase not configured' }
@@ -581,7 +588,10 @@ export async function fetchBranchCashOnHandState(input: {
   }
 
   const crossTabKey = `coh:${input.branchId}:${input.cashDay}`
-  if (shouldThrottleSupabaseOp(crossTabKey, COH_CROSS_TAB_THROTTLE_MS)) {
+  if (
+    !input.force &&
+    shouldThrottleSupabaseOp(crossTabKey, COH_CROSS_TAB_THROTTLE_MS)
+  ) {
     const cached = readCohSnapshot(input.branchId, input.cashDay)
     if (cached) {
       return { state: cached }

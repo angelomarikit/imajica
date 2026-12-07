@@ -33,7 +33,6 @@ import { getClients, preloadClientsFromSupabase, subscribeClients } from '@/serv
 import { BRANCH_IDS, COMPANY_OWNED_BRANCH_IDS } from '@/constants/teamAccountsSeed'
 import {
   HQ_CASH_SCOPE,
-  cashBusinessDateKey,
   cashPriorBusinessDateKey,
   cashScopeForBranch,
   migrateLocalCashDrawerToSupabase,
@@ -900,6 +899,7 @@ function BranchOpsDashboard() {
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [expenses, setExpenses] = useState<OperationalExpense[]>(() => getExpenses())
   const [cashTick, setCashTick] = useState(0)
+  const cohForceNextFetchRef = useRef(false)
   const [breakdown, setBreakdown] = useState<SalesBreakdownView | null>(null)
   const [doctorBreakdown, setDoctorBreakdown] = useState<DoctorFeeBreakdownView | null>(null)
   const [expenseBreakdown, setExpenseBreakdown] = useState<ExpenseBreakdownView | null>(null)
@@ -939,6 +939,7 @@ function BranchOpsDashboard() {
         scopeBranchId ? { branchId: scopeBranchId } : undefined,
       ).then(() => {
         setExpenses(getExpenses())
+        cohForceNextFetchRef.current = true
         setCashTick((n) => n + 1)
       })
     }
@@ -964,7 +965,7 @@ function BranchOpsDashboard() {
   }, [scopeBranchId])
 
   useEffect(() => {
-    const cashDay = cashBusinessDateKey()
+    const cashDay = manilaDateKey()
     const prior = cashPriorBusinessDateKey(cashDay)
     const [y, m, d] = prior.split('-').map(Number)
     // Load at least 90 days (and always back to the Cash on Hand rollout epoch)
@@ -1137,7 +1138,7 @@ function BranchOpsDashboard() {
 
   useEffect(() => {
     let cancelled = false
-    const cashDay = cashBusinessDateKey()
+    const cashDay = manilaDateKey()
     const priorCashDay = cashPriorBusinessDateKey(cashDay)
 
     async function legacyBranchState(branchId: string): Promise<BranchCashOnHandState | null> {
@@ -1243,7 +1244,13 @@ function BranchOpsDashboard() {
     }
 
     void (async () => {
-      const result = await fetchBranchCashOnHandState({ branchId: cashBranchId, cashDay })
+      const force = cohForceNextFetchRef.current
+      cohForceNextFetchRef.current = false
+      const result = await fetchBranchCashOnHandState({
+        branchId: cashBranchId,
+        cashDay,
+        force,
+      })
       if (cancelled) return
       if (result.state) {
         setBranchCashState(result.state)
@@ -1273,6 +1280,23 @@ function BranchOpsDashboard() {
     cashTick,
     expenses,
   ])
+
+  useEffect(() => {
+    if (!cashLedgerOpen || !cashBranchId) return
+    let cancelled = false
+    const toDay = manilaDateKey()
+    setCashLedgerLoading(true)
+    void fetchBranchCashOnHandLedger({ branchId: cashBranchId, toDay })
+      .then((data) => {
+        if (!cancelled) setCashLedger(data)
+      })
+      .finally(() => {
+        if (!cancelled) setCashLedgerLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [cashLedgerOpen, cashBranchId, cashTick, todayKey])
 
   const scopedSales = useMemo(
     () => (scopeBranchId ? sales.filter((s) => s.branchId === scopeBranchId) : sales),
@@ -1482,7 +1506,7 @@ function BranchOpsDashboard() {
 
   const cash = useMemo(() => {
     void cashTick
-    const cashDay = cashBusinessDateKey()
+    const cashDay = manilaDateKey()
     const priorCashDay = cashPriorBusinessDateKey(cashDay)
 
     if (showCompanyCashOnHand && orgCashState) {
@@ -2371,19 +2395,7 @@ function BranchOpsDashboard() {
                 type="button"
                 variant="secondary"
                 className="rounded-xl"
-                onClick={async () => {
-                  setCashLedgerOpen(true)
-                  setCashLedgerLoading(true)
-                  try {
-                    const data = await fetchBranchCashOnHandLedger({
-                      branchId: cashBranchId,
-                      toDay: cashBusinessDateKey(),
-                    })
-                    setCashLedger(data)
-                  } finally {
-                    setCashLedgerLoading(false)
-                  }
-                }}
+                onClick={() => setCashLedgerOpen(true)}
               >
                 Cash Ledger
               </Button>
