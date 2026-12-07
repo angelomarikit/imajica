@@ -109,11 +109,15 @@ export function invalidateCohSnapshotsForBranch(branchId: string) {
 export async function refreshCashOnHandAfterExpense(input: {
   branchId: string
   expenseDate: string
+  priorExpenseDate?: string
 }): Promise<void> {
   if (!isSupabaseConfigured || !supabase || !input.branchId || !input.expenseDate) return
+  const day = input.expenseDate.slice(0, 10)
+  const prior = input.priorExpenseDate?.slice(0, 10)
   const { error } = await supabase.rpc('refresh_cash_on_hand_after_expense', {
     p_branch_id: input.branchId,
-    p_expense_day: input.expenseDate.slice(0, 10),
+    p_expense_day: day,
+    ...(prior && prior !== day ? { p_prior_expense_day: prior } : {}),
   })
   if (error && !/could not find|does not exist|PGRST202/i.test(error.message || '')) {
     console.warn('[cash] refresh after expense', error.message)

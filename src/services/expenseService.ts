@@ -5,6 +5,7 @@
 import type { EntityStatus, ExpenseScope, ExpenseType, OperationalExpense } from '@/types'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 import { getBranches, resolveCashOnHandBranchId } from '@/services/branchService'
+import { manilaDateKey } from '@/services/attendanceService'
 import { refreshCashOnHandAfterExpense } from '@/services/dashboardSalesSummaryService'
 import { isUuid } from '@/utils/uuid'
 
@@ -89,13 +90,17 @@ function expenseToDbPayload(expense: OperationalExpense, createdBy?: string | nu
   }
 }
 
-async function afterExpenseCashDrawerSync(expense: OperationalExpense) {
+async function afterExpenseCashDrawerSync(
+  expense: OperationalExpense,
+  priorExpenseDate?: string,
+) {
   if (expense.scope !== 'branch' || !expense.deductCash || expense.status !== 'active') return
   const branchId = expense.branchId
   if (!branchId) return
   await refreshCashOnHandAfterExpense({
     branchId,
     expenseDate: expense.expenseDate,
+    priorExpenseDate,
   })
 }
 
@@ -270,6 +275,7 @@ export async function saveExpense(expense: OperationalExpense): Promise<Operatio
     'id, name, category, department, amount, expense_type, deduct_cash, status, scope, expense_date, branch_id, notes, created_at'
 
   if (isUuid(normalized.id)) {
+    const priorExpenseDate = cache.find((e) => e.id === normalized.id)?.expenseDate
     const { data: updated, error: updateError } = await supabase
       .from('operational_expenses')
       .update({
@@ -287,7 +293,7 @@ export async function saveExpense(expense: OperationalExpense): Promise<Operatio
       upsertCache(mapped)
       writeLocalMirror(cache)
       emit()
-      await afterExpenseCashDrawerSync(mapped)
+      await afterExpenseCashDrawerSync(mapped, priorExpenseDate)
       return mapped
     }
   }
@@ -336,7 +342,7 @@ export async function createExpense(input: {
   branchName?: string
   notes?: string
 }): Promise<OperationalExpense> {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = manilaDateKey()
   const id = isSupabaseConfigured && supabase ? crypto.randomUUID() : `exp-${Date.now()}`
   return saveExpense({
     id,

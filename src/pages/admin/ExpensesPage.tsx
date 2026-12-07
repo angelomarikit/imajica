@@ -30,6 +30,7 @@ import { isBranchScopedStaff } from '@/utils/franchiseAccess'
 import type { ExpenseScope, OperationalExpense } from '@/types'
 import { formatPeso, formatPesoExact } from '@/utils/currency'
 import { cn } from '@/utils/cn'
+import { manilaDateKey } from '@/services/attendanceService'
 import { isFranchiseBranchOwner } from '@/utils/franchiseAccess'
 
 type TabId = 'all' | 'branch' | 'ops'
@@ -50,11 +51,31 @@ function categoryVariant(category: string): 'info' | 'orange' | 'purple' | 'succ
   return 'neutral'
 }
 
-function formatDate(iso: string) {
+/** `expense_date` is a calendar day (YYYY-MM-DD), not a UTC instant. */
+function formatExpenseDate(dateKey: string) {
+  const key = dateKey.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+    return new Date(dateKey).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    })
+  }
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
+function formatTimestamp(iso: string) {
   return new Date(iso).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    timeZone: 'Asia/Manila',
   })
 }
 
@@ -83,7 +104,7 @@ export function ExpensesPage() {
   const [amount, setAmount] = useState('0')
   const [scope, setScope] = useState<ExpenseScope>('branch')
   const [deductCash, setDeductCash] = useState(true)
-  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [expenseDate, setExpenseDate] = useState(() => manilaDateKey())
   const [status, setStatus] = useState<'active' | 'inactive'>('active')
 
   const preloadBranchId =
@@ -162,7 +183,7 @@ export function ExpensesPage() {
     setAmount('0')
     setScope(franchiseOwner ? 'branch' : tab === 'ops' ? 'ops' : 'branch')
     setDeductCash(true)
-    setExpenseDate(new Date().toISOString().slice(0, 10))
+    setExpenseDate(manilaDateKey())
     setStatus('active')
     setDrawerOpen(true)
   }
@@ -431,8 +452,8 @@ export function ExpensesPage() {
                       {e.status === 'active' ? 'Active' : 'Inactive'}
                     </Badge>
                   </td>
-                  <td className="px-2 py-3 text-slate-ui">{formatDate(e.expenseDate)}</td>
-                  <td className="px-2 py-3 text-slate-ui">{formatDate(e.createdAt)}</td>
+                  <td className="px-2 py-3 text-slate-ui">{formatExpenseDate(e.expenseDate)}</td>
+                  <td className="px-2 py-3 text-slate-ui">{formatTimestamp(e.createdAt)}</td>
                   <td className="px-2 py-3">
                     <div className="flex gap-1.5">
                       <button
