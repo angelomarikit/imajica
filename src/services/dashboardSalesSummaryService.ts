@@ -91,6 +91,36 @@ function writeCohSnapshot(branchId: string, cashDay: string, state: BranchCashOn
   }
 }
 
+/** Clear cached COH after expenses / manual drawer changes so the next fetch hits the server. */
+export function invalidateCohSnapshotsForBranch(branchId: string) {
+  try {
+    const prefix = `${COH_SNAPSHOT_PREFIX}${branchId}:`
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k?.startsWith(prefix)) keys.push(k)
+    }
+    for (const k of keys) localStorage.removeItem(k)
+  } catch {
+    /* private mode */
+  }
+}
+
+export async function refreshCashOnHandAfterExpense(input: {
+  branchId: string
+  expenseDate: string
+}): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !input.branchId || !input.expenseDate) return
+  invalidateCohSnapshotsForBranch(input.branchId)
+  const { error } = await supabase.rpc('refresh_cash_on_hand_after_expense', {
+    p_branch_id: input.branchId,
+    p_expense_day: input.expenseDate.slice(0, 10),
+  })
+  if (error && !/could not find|does not exist|PGRST202/i.test(error.message || '')) {
+    console.warn('[cash] refresh after expense', error.message)
+  }
+}
+
 function isStatementTimeoutMessage(msg: string): boolean {
   return /timeout|57014|canceling statement/i.test(msg)
 }

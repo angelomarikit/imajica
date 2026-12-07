@@ -4,7 +4,8 @@
  */
 import type { EntityStatus, ExpenseScope, ExpenseType, OperationalExpense } from '@/types'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
-import { getBranches } from '@/services/branchService'
+import { getBranches, resolveCashOnHandBranchId } from '@/services/branchService'
+import { refreshCashOnHandAfterExpense } from '@/services/dashboardSalesSummaryService'
 import { isUuid } from '@/utils/uuid'
 
 const STORAGE_KEY = 'imajica_operational_expenses'
@@ -59,21 +60,43 @@ function mapDbRow(row: DbExpenseRow): OperationalExpense {
   }
 }
 
-function expenseToDbPayload(expense: OperationalExpense, createdBy?: string | null) {
+function normalizeExpenseBranch(expense: OperationalExpense): OperationalExpense {
+  if (expense.scope !== 'branch' || !expense.branchId) return expense
+  const branchId =
+    resolveCashOnHandBranchId(expense.branchId, expense.branchName) ?? expense.branchId
   return {
-    name: expense.name.trim(),
-    category: expense.category.trim(),
-    department: expense.department?.trim() || null,
-    amount: expense.amount,
-    expense_type: expense.type ?? 'manual',
-    deduct_cash: expense.deductCash,
-    status: expense.status,
-    scope: expense.scope,
-    expense_date: expense.expenseDate,
-    branch_id: expense.scope === 'branch' ? expense.branchId ?? null : null,
-    notes: expense.notes?.trim() || null,
+    ...expense,
+    branchId,
+    branchName: branchNameForId(branchId) ?? expense.branchName,
+  }
+}
+
+function expenseToDbPayload(expense: OperationalExpense, createdBy?: string | null) {
+  const normalized = normalizeExpenseBranch(expense)
+  return {
+    name: normalized.name.trim(),
+    category: normalized.category.trim(),
+    department: normalized.department?.trim() || null,
+    amount: normalized.amount,
+    expense_type: normalized.type ?? 'manual',
+    deduct_cash: normalized.deductCash,
+    status: normalized.status,
+    scope: normalized.scope,
+    expense_date: normalized.expenseDate,
+    branch_id: normalized.scope === 'branch' ? normalized.branchId ?? null : null,
+    notes: normalized.notes?.trim() || null,
     ...(createdBy ? { created_by: createdBy } : {}),
   }
+}
+
+async function afterExpenseCashDrawerSync(expense: OperationalExpense) {
+  if (expense.scope !== 'branch' || !expense.deductCash || expense.status !== 'active') return
+  const branchId = expense.branchId
+  if (!branchId) return
+  await refreshCashOnHandAfterExpense({
+    branchId,
+    expenseDate: expense.expenseDate,
+  })
 }
 
 function emit() {
@@ -162,7 +185,12 @@ export async function preloadExpensesFromSupabase(options?: {
     .order('expense_date', { ascending: false })
 
   if (options?.branchId) {
-    query = query.or(`branch_id.eq.${options.branchId},scope.eq.ops`)
+    const canon = resolveCashOnHandBranchId(options.branchId) ?? options.branchId
+    const branchOr =
+      canon === options.branchId
+        ? `branch_id.eq.${canon}`
+        : `branch_id.eq.${canon},branch_id.eq.${options.branchId}`
+    query = query.or(`${branchOr},scope.eq.ops`)
   }
 
   const { data, error } = await query
@@ -225,10 +253,11 @@ export async function migrateLocalExpensesToSupabase(): Promise<void> {
 }
 
 export async function saveExpense(expense: OperationalExpense): Promise<OperationalExpense> {
-  const normalized: OperationalExpense = {
+  const normalized: OperationalExpense = normalizeExpenseBranch({
     ...expense,
     branchName: expense.branchName ?? branchNameForId(expense.branchId),
-  }
+    deductCash: expense.scope === 'branch' ? (expense.deductCash ?? true) : expense.deductCash,
+  })
 
   if (!isSupabaseConfigured || !supabase) {
     return saveExpenseLocal(normalized)
@@ -258,6 +287,7 @@ export async function saveExpense(expense: OperationalExpense): Promise<Operatio
       upsertCache(mapped)
       writeLocalMirror(cache)
       emit()
+      await afterExpenseCashDrawerSync(mapped)
       return mapped
     }
   }
@@ -279,6 +309,7 @@ export async function saveExpense(expense: OperationalExpense): Promise<Operatio
   upsertCache(mapped)
   writeLocalMirror(cache)
   emit()
+  await afterExpenseCashDrawerSync(mapped)
   return mapped
 }
 
@@ -314,7 +345,7 @@ export async function createExpense(input: {
     department: input.department?.trim() || undefined,
     amount: input.amount,
     type: input.type ?? 'manual',
-    deductCash: input.deductCash ?? false,
+    deductCash: input.deductCash ?? (input.scope === 'branch' ? true : false),
     status: input.status ?? 'active',
     scope: input.scope,
     expenseDate: input.expenseDate,
@@ -329,10 +360,12 @@ export async function deleteExpense(id: string): Promise<void> {
   if (isSupabaseConfigured && supabase && isUuid(id)) {
     const { error } = await supabase.from('operational_expenses').delete().eq('id', id)
     if (error) throw new Error(error.message)
+    const removed = cache.find((e) => e.id === id)
     cache = cache.filter((e) => e.id !== id)
     remoteReady = true
     writeLocalMirror(cache)
     emit()
+    if (removed) void afterExpenseCashDrawerSync(removed)
     return
   }
 

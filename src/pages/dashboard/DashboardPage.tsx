@@ -1121,6 +1121,16 @@ function BranchOpsDashboard() {
   const todayKey = manilaDateKey()
   const now = useMemo(() => new Date(), [todayKey])
 
+  function expenseMatchesCashBranch(
+    expenseBranchId: string | undefined,
+    cashBranchId: string,
+  ): boolean {
+    if (!expenseBranchId) return false
+    const expenseCanon = resolveCashOnHandBranchId(expenseBranchId) ?? expenseBranchId
+    const cashCanon = resolveCashOnHandBranchId(cashBranchId) ?? cashBranchId
+    return expenseCanon === cashCanon
+  }
+
   useEffect(() => {
     let cancelled = false
     const cashDay = cashBusinessDateKey()
@@ -1154,7 +1164,7 @@ function BranchOpsDashboard() {
               e.expenseDate === d &&
               e.status === 'active' &&
               e.deductCash &&
-              e.branchId === branchId,
+              expenseMatchesCashBranch(e.branchId, branchId),
           )
           .reduce((n, e) => n + (e.amount || 0), 0)
         const dayManual = readManualCashDeducted(branchId, d)
@@ -1169,7 +1179,7 @@ function BranchOpsDashboard() {
             e.expenseDate === cashDay &&
             e.status === 'active' &&
             e.deductCash &&
-            e.branchId === branchId,
+            expenseMatchesCashBranch(e.branchId, branchId),
         )
         .reduce((n, e) => n + (e.amount || 0), 0)
       const doctorFeesCashDay = doctorFees ?? 0
