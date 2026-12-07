@@ -935,8 +935,12 @@ function BranchOpsDashboard() {
     const refreshSales = () => setSales(getSales())
     const refreshClients = () => setClients(getClients())
     const refreshExpenses = () => {
-      setExpenses(getExpenses())
-      setCashTick((n) => n + 1)
+      void preloadExpensesFromSupabase(
+        scopeBranchId ? { branchId: scopeBranchId } : undefined,
+      ).then(() => {
+        setExpenses(getExpenses())
+        setCashTick((n) => n + 1)
+      })
     }
     const refreshAppts = () => {
       void listUpcomingAppointments(8).then(setAppointments)
@@ -1284,7 +1288,9 @@ function BranchOpsDashboard() {
   )
   const scopedExpenses = useMemo(() => {
     if (!scopeBranchId) return expenses
-    return expenses.filter((e) => !e.branchId || e.branchId === scopeBranchId)
+    return expenses.filter(
+      (e) => !e.branchId || expenseMatchesCashBranch(e.branchId, scopeBranchId),
+    )
   }, [expenses, scopeBranchId])
 
   const moneyReady = Boolean(
@@ -1325,7 +1331,10 @@ function BranchOpsDashboard() {
       if (e.status !== 'active') return false
       if (franchiseOwner) {
         if (e.scope !== 'branch') return false
-        const matchId = scopeBranchId && e.branchId === scopeBranchId
+        const matchId =
+          scopeBranchId &&
+          e.branchId &&
+          expenseMatchesCashBranch(e.branchId, scopeBranchId)
         const matchName = user?.branchName && e.branchName === user.branchName
         if (!matchId && !matchName) return false
       }
@@ -1340,7 +1349,12 @@ function BranchOpsDashboard() {
 
     // Daily expenses — always Manila today; ignores dashboard date range
     const dailyExpenses = scopedExpenses
-      .filter((e) => expenseVisible(e) && e.expenseDate === todayKey)
+      .filter(
+        (e) =>
+          expenseVisible(e) &&
+          e.scope === 'branch' &&
+          e.expenseDate === todayKey,
+      )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     const todayExpenseTotal = dailyExpenses.reduce((n, e) => n + (e.amount || 0), 0)
 
