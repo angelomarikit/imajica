@@ -66,12 +66,16 @@ function cohSnapshotKey(branchId: string, cashDay: string) {
   return `${COH_SNAPSHOT_PREFIX}${branchId}:${cashDay}`
 }
 
-function readCohSnapshot(branchId: string, cashDay: string): BranchCashOnHandState | null {
+function readCohSnapshot(
+  branchId: string,
+  cashDay: string,
+  maxAgeMs = COH_CROSS_TAB_THROTTLE_MS * 2,
+): BranchCashOnHandState | null {
   try {
     const raw = localStorage.getItem(cohSnapshotKey(branchId, cashDay))
     if (!raw) return null
     const parsed = JSON.parse(raw) as { at: number; state: BranchCashOnHandState }
-    if (!parsed?.state || Date.now() - parsed.at > COH_CROSS_TAB_THROTTLE_MS * 2) {
+    if (!parsed?.state || Date.now() - parsed.at > maxAgeMs) {
       return null
     }
     return parsed.state
@@ -590,6 +594,10 @@ export async function fetchBranchCashOnHandState(input: {
     const cached = readCohSnapshot(input.branchId, input.cashDay)
     if (cached) {
       return { state: cached, fromCache: true }
+    }
+    const stale = readCohSnapshot(input.branchId, input.cashDay, 24 * 60 * 60 * 1000)
+    if (stale) {
+      return { state: stale, fromCache: true }
     }
     return {
       state: null,

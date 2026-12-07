@@ -1350,32 +1350,21 @@ function BranchOpsDashboard() {
       })
       if (cancelled) return
       if (result.state) {
-        const legacy = await legacyBranchState(cashBranchId)
-        if (cancelled) return
-        if (legacy) {
-          setBranchCashState({
-            ...result.state,
-            beginning: legacy.beginning,
-            ending: legacy.ending,
-            expenseCashOut: legacy.expenseCashOut,
-            priorDayExpenseCashOut: legacy.priorDayExpenseCashOut,
-            priorDayEnding: legacy.beginning,
-            beginningSource: 'automated_till+expenses',
-          })
-        } else {
-          setBranchCashState(result.state)
-        }
+        setBranchCashState(result.state)
         setCohFromCache(result.fromCache === true)
         setCashOnHandError(null)
         return
       }
       setCohFromCache(false)
-      if (result.failure === 'missing_rpc') {
-        const legacy = await legacyBranchState(cashBranchId)
-        if (!cancelled) {
-          setBranchCashState(legacy)
-          setCashOnHandError(null)
-        }
+      const legacy = await legacyBranchState(cashBranchId)
+      if (cancelled) return
+      if (legacy) {
+        setBranchCashState(legacy)
+        setCashOnHandError(
+          result.failure === 'cooldown' || result.failure === 'rate_limit'
+            ? (result.message ?? null)
+            : null,
+        )
         return
       }
       setBranchCashState(null)
@@ -1385,14 +1374,7 @@ function BranchOpsDashboard() {
     return () => {
       cancelled = true
     }
-  }, [
-    showCompanyCashOnHand,
-    scopeBranchId,
-    cashBranchId,
-    todayKey,
-    cashTick,
-    expenses,
-  ])
+  }, [showCompanyCashOnHand, scopeBranchId, cashBranchId, todayKey, cashTick])
 
   const scopedSales = useMemo(
     () => (scopeBranchId ? sales.filter((s) => s.branchId === scopeBranchId) : sales),
