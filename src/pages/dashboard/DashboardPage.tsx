@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarCheck2,
   CalendarDays,
@@ -46,6 +46,7 @@ import {
 } from '@/services/cashDrawerService'
 import { getExpenses, preloadExpensesFromSupabase, subscribeExpenses } from '@/services/expenseService'
 import {
+  COH_CROSS_TAB_THROTTLE_MS,
   CASH_ON_HAND_ROLLOUT_EPOCH,
   fetchBranchCashCollected,
   fetchBranchCashOnHandLedger,
@@ -115,7 +116,7 @@ function cashCarriedOverCaption(cash: {
   unclosedDays: number
   companyCombined: boolean
 }): string {
-  const biz = `Business day ${formatCashDayLabel(cash.cashDay)} (opens 8:00 AM Manila)`
+  const biz = `Calendar day ${formatCashDayLabel(cash.cashDay)}`
   if (cash.companyCombined) {
     return `${biz} · combined drawer`
   }
@@ -899,7 +900,7 @@ function BranchOpsDashboard() {
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [expenses, setExpenses] = useState<OperationalExpense[]>(() => getExpenses())
   const [cashTick, setCashTick] = useState(0)
-  const cohForceNextFetchRef = useRef(false)
+  const [cohFromCache, setCohFromCache] = useState(false)
   const [breakdown, setBreakdown] = useState<SalesBreakdownView | null>(null)
   const [doctorBreakdown, setDoctorBreakdown] = useState<DoctorFeeBreakdownView | null>(null)
   const [expenseBreakdown, setExpenseBreakdown] = useState<ExpenseBreakdownView | null>(null)
@@ -930,6 +931,25 @@ function BranchOpsDashboard() {
   const [cashLedger, setCashLedger] = useState<BranchCashOnHandLedger | null>(null)
   const [cashOnHandError, setCashOnHandError] = useState<string | null>(null)
   const lastCashFocusBumpRef = useRef(0)
+  const cashLedgerOpenRef = useRef(false)
+
+  const loadCashLedger = useCallback(async () => {
+    if (!cashBranchId) return
+    setCashLedgerLoading(true)
+    try {
+      const data = await fetchBranchCashOnHandLedger({
+        branchId: cashBranchId,
+        toDay: manilaDateKey(),
+      })
+      setCashLedger(data)
+    } finally {
+      setCashLedgerLoading(false)
+    }
+  }, [cashBranchId])
+
+  useEffect(() => {
+    cashLedgerOpenRef.current = cashLedgerOpen
+  }, [cashLedgerOpen])
 
   useEffect(() => {
     const refreshSales = () => setSales(getSales())
@@ -939,8 +959,8 @@ function BranchOpsDashboard() {
         scopeBranchId ? { branchId: scopeBranchId } : undefined,
       ).then(() => {
         setExpenses(getExpenses())
-        cohForceNextFetchRef.current = true
         setCashTick((n) => n + 1)
+        if (cashLedgerOpenRef.current) void loadCashLedger()
       })
     }
     const refreshAppts = () => {
@@ -962,7 +982,7 @@ function BranchOpsDashboard() {
       subscribeCashDrawer(() => setCashTick((n) => n + 1)),
     ]
     return () => unsubs.forEach((u) => u())
-  }, [scopeBranchId])
+  }, [scopeBranchId, loadCashLedger])
 
   useEffect(() => {
     const cashDay = manilaDateKey()
@@ -1229,6 +1249,7 @@ function BranchOpsDashboard() {
       void fetchOrgCashOnHandState({ cashDay }).then((result) => {
         if (cancelled) return
         setOrgCashState(result.state)
+        setCohFromCache(false)
         setCashOnHandError(result.state ? null : result.message ?? null)
       })
       return () => {
@@ -1244,19 +1265,18 @@ function BranchOpsDashboard() {
     }
 
     void (async () => {
-      const force = cohForceNextFetchRef.current
-      cohForceNextFetchRef.current = false
       const result = await fetchBranchCashOnHandState({
         branchId: cashBranchId,
         cashDay,
-        force,
       })
       if (cancelled) return
       if (result.state) {
         setBranchCashState(result.state)
+        setCohFromCache(result.fromCache === true)
         setCashOnHandError(null)
         return
       }
+      setCohFromCache(false)
       if (result.failure === 'missing_rpc') {
         const legacy = await legacyBranchState(cashBranchId)
         if (!cancelled) {
@@ -1280,23 +1300,6 @@ function BranchOpsDashboard() {
     cashTick,
     expenses,
   ])
-
-  useEffect(() => {
-    if (!cashLedgerOpen || !cashBranchId) return
-    let cancelled = false
-    const toDay = manilaDateKey()
-    setCashLedgerLoading(true)
-    void fetchBranchCashOnHandLedger({ branchId: cashBranchId, toDay })
-      .then((data) => {
-        if (!cancelled) setCashLedger(data)
-      })
-      .finally(() => {
-        if (!cancelled) setCashLedgerLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [cashLedgerOpen, cashBranchId, cashTick, todayKey])
 
   const scopedSales = useMemo(
     () => (scopeBranchId ? sales.filter((s) => s.branchId === scopeBranchId) : sales),
@@ -2254,6 +2257,18 @@ function BranchOpsDashboard() {
           {cashOnHandError ? (
             <p className="mt-2 text-xs leading-snug text-amber-900/90">{cashOnHandError}</p>
           ) : null}
+          <p className="mt-2 text-[10px] leading-snug text-slate-500">
+            Cash on Hand loads from the server at most every{' '}
+            {Math.round(COH_CROSS_TAB_THROTTLE_MS / 1000)} seconds per browser (reduces errors and
+            load). Wait up to that long after new expenses or deduct cash for the balance here to
+            match the server.
+            {cohFromCache ? (
+              <span className="font-medium text-amber-800">
+                {' '}
+                Showing the last loaded balance until the next refresh window.
+              </span>
+            ) : null}
+          </p>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-slate-50 px-3.5 py-3 ring-1 ring-slate-200/70">
               <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
@@ -2395,7 +2410,10 @@ function BranchOpsDashboard() {
                 type="button"
                 variant="secondary"
                 className="rounded-xl"
-                onClick={() => setCashLedgerOpen(true)}
+                onClick={() => {
+                  setCashLedgerOpen(true)
+                  void loadCashLedger()
+                }}
               >
                 Cash Ledger
               </Button>
@@ -2629,7 +2647,7 @@ function BranchOpsDashboard() {
                   Cash on Hand Ledger — {branchLabel}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Day-by-day physical cash timeline (8:00 AM Manila business day)
+                  Day-by-day cash timeline (by expense / activity date)
                   {cashLedger?.epochDate ? ` · Since ${cashLedger.epochDate}` : ''}
                 </p>
               </div>
