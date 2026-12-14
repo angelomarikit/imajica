@@ -120,6 +120,8 @@ export interface Client {
   isVip: boolean
   avatarUrl?: string
   registeredAt: string
+  /** Org-wide first paid sale; client is Existing for marketing after this. */
+  firstPaidTransactionAt?: string
   /** Latest sale / avail timestamp (ISO) — Customer Registry sorts by this desc */
   lastPurchaseAt?: string
   /** Latest sale id for stable tie-break when timestamps match */
@@ -292,6 +294,8 @@ export interface Appointment {
   status: AppointmentStatus
   /** Card badge: New / Pending / Paid */
   clientStatus?: string
+  /** Marketing snapshot at booking (immutable in DB). */
+  isNewClientBooking?: boolean
   bookingDate?: string
   clinic?: string
   campaignPromo?: string

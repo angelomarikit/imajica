@@ -263,6 +263,7 @@ const SELECT_FIELDS = `
   campaign_promo,
   promo_code,
   client_status,
+  is_new_client_booking,
   clinic,
   down_payment,
   staff_name,
@@ -660,6 +661,10 @@ function mapRpcAppointmentRow(row: Record<string, unknown>): Appointment {
     durationMinutes: Number(row.duration_minutes) || 60,
     status: row.status as AppointmentStatus,
     clientStatus: row.client_status ? String(row.client_status) : undefined,
+    isNewClientBooking:
+      row.is_new_client_booking === undefined || row.is_new_client_booking === null
+        ? undefined
+        : Boolean(row.is_new_client_booking),
     bookingDate: row.booking_date ? String(row.booking_date).slice(0, 10) : undefined,
     clinic: row.clinic ? String(row.clinic) : undefined,
     campaignPromo: row.campaign_promo ? String(row.campaign_promo) : undefined,
@@ -1078,6 +1083,7 @@ type AppointmentJoinedRow = {
   campaign_promo?: string | null
   promo_code?: string | null
   client_status?: string | null
+  is_new_client_booking?: boolean | null
   clinic?: string | null
   down_payment?: number | null
   staff_name?: string | null
@@ -1119,6 +1125,8 @@ function mapJoinedRowToAppointment(row: AppointmentJoinedRow): Appointment {
     durationMinutes: row.duration_minutes,
     status: row.status,
     clientStatus: row.client_status ?? undefined,
+    isNewClientBooking:
+      row.is_new_client_booking == null ? undefined : Boolean(row.is_new_client_booking),
     bookingDate: row.booking_date ?? undefined,
     clinic: row.clinic ?? undefined,
     campaignPromo: row.campaign_promo ?? undefined,

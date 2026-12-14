@@ -522,6 +522,7 @@ type RemoteClientRow = {
   is_vip: boolean | null
   avatar_url: string | null
   registered_at: string | null
+  first_paid_transaction_at: string | null
   total_visits: number | null
   total_spent: number | null
   reward_points: number | null
@@ -557,6 +558,7 @@ function mapRemoteClient(row: RemoteClientRow): Client {
     isVip: Boolean(row.is_vip),
     avatarUrl: row.avatar_url || undefined,
     registeredAt: row.registered_at || new Date().toISOString(),
+    firstPaidTransactionAt: row.first_paid_transaction_at || undefined,
     totalVisits: Number(row.total_visits) || 0,
     totalSpent: Number(row.total_spent) || 0,
     rewardPoints: row.reward_points != null ? Number(row.reward_points) : undefined,
@@ -592,7 +594,7 @@ export async function preloadClientsFromSupabase(options?: {
         `
       id, code, full_name, email, phone, date_of_birth, gender, address,
       occupation, middle_name, preferred_branch_id, status, is_vip, avatar_url,
-      registered_at, total_visits, total_spent, reward_points,
+      registered_at, first_paid_transaction_at, total_visits, total_spent, reward_points,
       emergency_contact_name, emergency_contact_phone, medical_concerns,
       current_medications, admin_notes, membership_label
     `,
@@ -703,7 +705,7 @@ export async function searchClientsFromSupabase(input: {
   const selectCols = `
       id, code, full_name, email, phone, date_of_birth, gender, address,
       occupation, middle_name, preferred_branch_id, status, is_vip, avatar_url,
-      registered_at, total_visits, total_spent, reward_points,
+      registered_at, first_paid_transaction_at, total_visits, total_spent, reward_points,
       emergency_contact_name, emergency_contact_phone, medical_concerns,
       current_medications, admin_notes, membership_label
     `
@@ -777,7 +779,7 @@ export async function hydrateClientFromSupabase(clientId: string): Promise<Clien
       `
       id, code, full_name, email, phone, date_of_birth, gender, address,
       occupation, middle_name, preferred_branch_id, status, is_vip, avatar_url,
-      registered_at, total_visits, total_spent, reward_points,
+      registered_at, first_paid_transaction_at, total_visits, total_spent, reward_points,
       emergency_contact_name, emergency_contact_phone, medical_concerns,
       current_medications, admin_notes, membership_label
     `,
@@ -795,7 +797,7 @@ export async function hydrateClientFromSupabase(clientId: string): Promise<Clien
         `
         id, code, full_name, email, phone, date_of_birth, gender, address,
         occupation, middle_name, preferred_branch_id, status, is_vip, avatar_url,
-        registered_at, total_visits, total_spent, reward_points,
+        registered_at, first_paid_transaction_at, total_visits, total_spent, reward_points,
         emergency_contact_name, emergency_contact_phone, medical_concerns,
         current_medications, admin_notes, membership_label
       `,

@@ -165,7 +165,9 @@ export function BookingPipelinePage() {
                 <tr key={row.appointmentId} className="border-t border-border">
                   <td className="px-4 py-3">
                     <p className="font-medium text-[#073D2C]">{row.clientName}</p>
-                    <p className="text-xs text-slate-ui">{row.isNew ? 'New client' : 'Returning client'}</p>
+                    <p className="text-xs text-slate-ui">
+                      {row.isNew ? 'New client' : 'Existing client'}
+                    </p>
                   </td>
                   <td className="px-4 py-3 text-charcoal">{row.phone || '—'}</td>
                   <td className="px-4 py-3 text-charcoal">{row.branchName}</td>

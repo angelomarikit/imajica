@@ -114,18 +114,20 @@ export function BookingPipelineSummary({ pipelinePath }: { pipelinePath: string 
               </p>
               <p className="mt-1 font-metric text-3xl font-semibold text-[#073D2C]">{split.newClients}</p>
               <p className="mt-1 text-xs text-emerald-900/80">
-                First non-cancelled visit falls in this range.
+                No paid sale before booking (snapshot at intake). Counts distinct clients by earliest
+                booking in range.
               </p>
             </div>
             <div className="rounded-[12px] border border-[#E8D9B8] bg-[#FBF7F0] p-4">
               <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d2f]">
-                Returning clients
+                Existing clients
               </p>
               <p className="mt-1 font-metric text-3xl font-semibold text-[#073D2C]">
                 {split.returningClients}
               </p>
               <p className="mt-1 text-xs text-[#8a6d2f]">
-                Already had an earlier visit before this booking.
+                Had a paid clinic sale before this booking. After first checkout, new bookings tag as
+                Existing — past months keep original New tags.
               </p>
             </div>
             <Link

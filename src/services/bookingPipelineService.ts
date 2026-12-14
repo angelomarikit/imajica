@@ -88,8 +88,8 @@ export function bookingsByBranch(rows: BookingPipelineRow[]): BranchBookingTotal
 }
 
 /**
- * Distinct clients in the range.
- * A client is new when their earliest booking in the range is their first non-cancelled visit.
+ * Distinct clients in the range (by earliest appointment in range).
+ * New/Existing uses frozen `is_new_client_booking` on that earliest row — not live sale state.
  */
 export function clientSplit(rows: BookingPipelineRow[]): ClientSplit {
   const earliest = new Map<string, BookingPipelineRow>()
