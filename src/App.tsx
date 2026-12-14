@@ -78,6 +78,7 @@ import { ProductInventoryPage } from '@/pages/catalog/ProductInventoryPage'
 import { ViewProductPage } from '@/pages/catalog/ViewProductPage'
 import { EditProductPage } from '@/pages/catalog/EditProductPage'
 import { ServiceListPage } from '@/pages/catalog/ServiceListPage'
+import { CashOnBranchPage } from '@/pages/dashboard/CashOnBranchPage'
 import { DashboardPage } from '@/pages/dashboard/DashboardPage'
 import { KioskTimeClockPage } from '@/pages/attendance/KioskTimeClockPage'
 import { MyAttendancePage } from '@/pages/attendance/MyAttendancePage'
@@ -190,6 +191,7 @@ export default function App() {
                 >
                 <Route index element={<AdminIndexRedirect />} />
                 <Route path="dashboard" element={<AdminDashboardGate />} />
+                <Route path="dashboard/cash-on-branch" element={<CashOnBranchPage />} />
                 <Route
                   path="csr/calendar"
                   element={

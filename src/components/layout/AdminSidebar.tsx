@@ -156,6 +156,7 @@ const hqNavSectionsBase: NavSection[] = [
   {
     items: [
       { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/admin/dashboard/cash-on-branch', label: 'Cash on Branch', icon: Wallet },
       MILESTONE_2M_NAV,
     ],
   },
@@ -549,6 +550,7 @@ function buildFranchiseOwnerNavSections(
   {
     items: [
       { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/admin/dashboard/cash-on-branch', label: 'Cash on Branch', icon: Wallet },
       {
         to: '/admin/marketing/handoffs',
         label: 'Marketing Handoffs',
@@ -690,6 +692,7 @@ function buildOperationsManagerNavSections(
     {
       items: [
         { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { to: '/admin/dashboard/cash-on-branch', label: 'Cash on Branch', icon: Wallet },
         {
           to: '/admin/marketing/handoffs',
           label: 'Marketing Handoffs',

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   CalendarCheck2,
   CalendarDays,
@@ -19,7 +19,6 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { LowStockPanel } from '@/components/inventory/LowStockPanel'
 import { Button } from '@/components/ui/Button'
-import { Dialog } from '@/components/ui/Dialog'
 import { BRAND } from '@/constants/brand'
 import { useAuth } from '@/contexts/AuthContext'
 import { useBranch } from '@/contexts/BranchContext'
@@ -30,36 +29,12 @@ import {
   subscribeAppointments,
 } from '@/services/appointmentService'
 import { getClients, preloadClientsFromSupabase, subscribeClients } from '@/services/clientService'
-import { BRANCH_IDS, COMPANY_OWNED_BRANCH_IDS } from '@/constants/teamAccountsSeed'
-import {
-  HQ_CASH_SCOPE,
-  cashPriorBusinessDateKey,
-  cashScopeForBranch,
-  migrateLocalCashDrawerToSupabase,
-  preloadCashDrawer,
-  readConfirmedCash,
-  readManualCashDeducted,
-  recoverCompanyCashOnHand,
-  subscribeCashDrawer,
-  writeManualCashDeducted,
-  writeConfirmedCash,
-} from '@/services/cashDrawerService'
+import { fetchCashOnBranchState } from '@/services/cashOnBranchService'
 import { getExpenses, preloadExpensesFromSupabase, subscribeExpenses } from '@/services/expenseService'
 import {
-  COH_CROSS_TAB_THROTTLE_MS,
-  CASH_ON_HAND_ROLLOUT_EPOCH,
-  fetchBranchCashCollected,
-  fetchBranchCashOnHandLedger,
-  fetchBranchCashOnHandState,
-  fetchBranchDoctorFeesCashDay,
   fetchBranchDashboardSalesSummary,
-  fetchOrgCashOnHandState,
-  cashOnHandEpochForBranch,
   fetchOrgDashboardSalesByBranch,
-  type BranchCashOnHandLedger,
-  type BranchCashOnHandState,
   type BranchDashboardSalesSummary,
-  type OrgCashOnHandState,
   type OrgDashboardSalesByBranch,
 } from '@/services/dashboardSalesSummaryService'
 import { manilaDateKey } from '@/services/attendanceService'
@@ -109,36 +84,6 @@ function formatCashDayLabel(dateKey: string) {
   })
 }
 
-function cashCarriedOverCaption(cash: {
-  cashDay: string
-  priorCashDay: string
-  lastConfirmedDate: string | null
-  unclosedDays: number
-  companyCombined: boolean
-}): string {
-  const biz = `Calendar day ${formatCashDayLabel(cash.cashDay)}`
-  if (cash.companyCombined) {
-    return `${biz} · combined drawer`
-  }
-  if (cash.lastConfirmedDate) {
-    const anchor = formatCashDayLabel(cash.lastConfirmedDate)
-    if (cash.unclosedDays > 0) {
-      return `${biz} · last confirm ${anchor}, auto-carried through ${formatCashDayLabel(cash.priorCashDay)}`
-    }
-    if (cash.lastConfirmedDate === cash.priorCashDay) {
-      return `${biz} · from confirmed ending ${anchor}`
-    }
-    return `${biz} · anchored from confirm ${anchor}`
-  }
-  return biz
-}
-
-function shiftDateKeyLocal(dateKey: string, deltaDays: number) {
-  const [y, m, d] = dateKey.split('-').map(Number)
-  const utc = new Date(Date.UTC(y!, m! - 1, d! + deltaDays))
-  return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`
-}
-
 function expenseMatchesCashBranchId(
   expenseBranchId: string | undefined,
   cashBranchId: string,
@@ -147,60 +92,6 @@ function expenseMatchesCashBranchId(
   const expenseCanon = resolveCashOnHandBranchId(expenseBranchId) ?? expenseBranchId
   const cashCanon = resolveCashOnHandBranchId(cashBranchId) ?? cashBranchId
   return expenseCanon === cashCanon
-}
-
-/** Branch expenses marked deduct-cash on a calendar expense_date (matches COH + ledger). */
-function branchDeductExpensesOnDay(
-  expenses: OperationalExpense[],
-  branchId: string,
-  day: string,
-): number {
-  return expenses
-    .filter(
-      (e) =>
-        e.scope === 'branch' &&
-        e.status === 'active' &&
-        e.deductCash &&
-        e.expenseDate === day &&
-        expenseMatchesCashBranchId(e.branchId, branchId),
-    )
-    .reduce((n, e) => n + (e.amount || 0), 0)
-}
-
-function augmentCashLedgerWithClientExpenses(
-  ledger: BranchCashOnHandLedger,
-  expenses: OperationalExpense[],
-  branchId: string,
-): BranchCashOnHandLedger {
-  if (!ledger.rows.length) return ledger
-  const rowsAsc = [...ledger.rows]
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((row) => ({ ...row }))
-  let balance = 0
-  for (let i = 0; i < rowsAsc.length; i++) {
-    const row = rowsAsc[i]!
-    const clientExp = branchDeductExpensesOnDay(expenses, branchId, row.date)
-    if (clientExp > row.expenseCashOut) row.expenseCashOut = clientExp
-    if (i === 0) {
-      balance = Math.max(
-        0,
-        row.runningEnding -
-          row.cashIn +
-          row.expenseCashOut +
-          row.doctorFeesCashDay +
-          row.manualDeducted,
-      )
-    }
-    balance = Math.max(
-      0,
-      balance + row.cashIn - row.expenseCashOut - row.doctorFeesCashDay - row.manualDeducted,
-    )
-    row.runningEnding = balance
-  }
-  return {
-    ...ledger,
-    rows: rowsAsc.sort((a, b) => b.date.localeCompare(a.date)),
-  }
 }
 
 function initials(name: unknown) {
@@ -969,66 +860,18 @@ function BranchOpsDashboard() {
   const [clients, setClients] = useState<Client[]>(() => getClients())
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [expenses, setExpenses] = useState<OperationalExpense[]>(() => getExpenses())
-  const [cashTick, setCashTick] = useState(0)
-  const [cohFromCache, setCohFromCache] = useState(false)
   const [breakdown, setBreakdown] = useState<SalesBreakdownView | null>(null)
   const [doctorBreakdown, setDoctorBreakdown] = useState<DoctorFeeBreakdownView | null>(null)
   const [expenseBreakdown, setExpenseBreakdown] = useState<ExpenseBreakdownView | null>(null)
-  const [deductOpen, setDeductOpen] = useState(false)
-  const [deductAmount, setDeductAmount] = useState('')
-  const [deductSaving, setDeductSaving] = useState(false)
-  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false)
-  const [confirmCloseAmount, setConfirmCloseAmount] = useState('')
-  const [confirmCloseSaving, setConfirmCloseSaving] = useState(false)
-  const [recoverOpen, setRecoverOpen] = useState(false)
-  const [recoverSaving, setRecoverSaving] = useState(false)
-  const [recoverAmounts, setRecoverAmounts] = useState<Record<string, string>>({
-    [BRANCH_IDS.sanMateo]: '',
-    [BRANCH_IDS.pasig]: '',
-    [BRANCH_IDS.cainta]: '',
-    [BRANCH_IDS.lipa]: '',
-  })
   /** Server aggregates — sole source of truth for money cards (no localStorage math). */
   const [rpcSummary, setRpcSummary] = useState<BranchDashboardSalesSummary | null>(null)
   const [orgSales, setOrgSales] = useState<OrgDashboardSalesByBranch | null>(null)
   const [salesRpcError, setSalesRpcError] = useState<string | null>(null)
   const [salesRpcTick, setSalesRpcTick] = useState(0)
-  /** Cash on Hand till state (carryforward + today) from Supabase RPC. */
-  const [branchCashState, setBranchCashState] = useState<BranchCashOnHandState | null>(null)
-  const [orgCashState, setOrgCashState] = useState<OrgCashOnHandState | null>(null)
-  const [cashLedgerOpen, setCashLedgerOpen] = useState(false)
-  const [cashLedgerLoading, setCashLedgerLoading] = useState(false)
-  const [cashLedger, setCashLedger] = useState<BranchCashOnHandLedger | null>(null)
   const [cashOnHandError, setCashOnHandError] = useState<string | null>(null)
-  const lastCashFocusBumpRef = useRef(0)
-  const cashLedgerOpenRef = useRef(false)
-
-  const ledgerFetchGenRef = useRef(0)
-  const loadCashLedger = useCallback(async () => {
-    if (!cashBranchId) return
-    const gen = ++ledgerFetchGenRef.current
-    setCashLedgerLoading(true)
-    try {
-      let data = await fetchBranchCashOnHandLedger({
-        branchId: cashBranchId,
-        toDay: manilaDateKey(),
-      })
-      if (gen !== ledgerFetchGenRef.current) return
-      if (data) {
-        data = augmentCashLedgerWithClientExpenses(data, getExpenses(), cashBranchId)
-      }
-      setCashLedger(data)
-    } finally {
-      if (gen === ledgerFetchGenRef.current) setCashLedgerLoading(false)
-    }
-  }, [cashBranchId])
-
-  const loadCashLedgerRef = useRef(loadCashLedger)
-  loadCashLedgerRef.current = loadCashLedger
-
-  useEffect(() => {
-    cashLedgerOpenRef.current = cashLedgerOpen
-  }, [cashLedgerOpen])
+  const [cashOnBranchPreview, setCashOnBranchPreview] = useState<
+    Awaited<ReturnType<typeof fetchCashOnBranchState>>
+  >(null)
 
   useEffect(() => {
     const refreshSales = () => setSales(getSales())
@@ -1036,8 +879,6 @@ function BranchOpsDashboard() {
     /** Preload already emit()s — listener must only sync cache, not preload again (infinite loop). */
     const syncExpensesFromCache = () => {
       setExpenses(getExpenses())
-      setCashTick((n) => n + 1)
-      if (cashLedgerOpenRef.current) void loadCashLedgerRef.current()
     }
     const refreshExpensesFromServer = () => {
       void preloadExpensesFromSupabase(
@@ -1058,30 +899,9 @@ function BranchOpsDashboard() {
       subscribeClients(refreshClients),
       subscribeExpenses(syncExpensesFromCache),
       subscribeAppointments(refreshAppts),
-      subscribeCashDrawer(() => setCashTick((n) => n + 1)),
     ]
     return () => unsubs.forEach((u) => u())
   }, [scopeBranchId])
-
-  useEffect(() => {
-    const cashDay = manilaDateKey()
-    const prior = cashPriorBusinessDateKey(cashDay)
-    const [y, m, d] = prior.split('-').map(Number)
-    // Load at least 90 days (and always back to the Cash on Hand rollout epoch)
-    // so older remittances (e.g. Nov 17) are never dropped from carry math.
-    const fromUtc = new Date(Date.UTC(y, m - 1, d - 90))
-    const ninetyDaysAgo = `${fromUtc.getUTCFullYear()}-${String(fromUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(fromUtc.getUTCDate()).padStart(2, '0')}`
-    const fromKey =
-      CASH_ON_HAND_ROLLOUT_EPOCH < ninetyDaysAgo
-        ? CASH_ON_HAND_ROLLOUT_EPOCH
-        : ninetyDaysAgo
-    const scopes = cashBranchId
-      ? [cashBranchId]
-      : [...COMPANY_OWNED_BRANCH_IDS, HQ_CASH_SCOPE]
-    void preloadCashDrawer({ scopes, from: fromKey, to: cashDay })
-      .then(() => migrateLocalCashDrawerToSupabase())
-      .then(() => setCashTick((n) => n + 1))
-  }, [scopeBranchId, cashBranchId])
 
   useEffect(() => {
     let cancelled = false
@@ -1134,19 +954,8 @@ function BranchOpsDashboard() {
 
   // Re-fetch server totals when tab gains focus or a sale is recorded on this PC.
   useEffect(() => {
-    const bump = () => {
-      setSalesRpcTick((n) => n + 1)
-      setCashTick((n) => n + 1)
-    }
-    const onFocus = () => {
-      const now = Date.now()
-      if (now - lastCashFocusBumpRef.current < 120_000) {
-        setSalesRpcTick((n) => n + 1)
-        return
-      }
-      lastCashFocusBumpRef.current = now
-      bump()
-    }
+    const bump = () => setSalesRpcTick((n) => n + 1)
+    const onFocus = () => bump()
     window.addEventListener('focus', onFocus)
     const unsub = subscribeSalesData(bump)
     return () => {
@@ -1218,10 +1027,8 @@ function BranchOpsDashboard() {
     })
   }
 
-  /** HQ All Branches = San Mateo + Pasig + Cainta + Lipa combined. Single clinic = that drawer. */
-  const companyCashScopes = COMPANY_OWNED_BRANCH_IDS
+  /** HQ All Branches — use Cash on Branch per clinic (no combined drawer on dashboard). */
   const showCompanyCashOnHand = hqView && !scopeBranchId
-  const cashScope = cashBranchId ?? 'all'
   const todayKey = manilaDateKey()
   const now = useMemo(() => new Date(), [todayKey])
 
@@ -1234,147 +1041,29 @@ function BranchOpsDashboard() {
 
   useEffect(() => {
     let cancelled = false
-    const cashDay = manilaDateKey()
-    const priorCashDay = cashPriorBusinessDateKey(cashDay)
-
-    async function legacyBranchState(branchId: string): Promise<BranchCashOnHandState | null> {
-      const epochDate = cashOnHandEpochForBranch(branchId)
-      const loopStart = epochDate ?? shiftDateKeyLocal(cashDay, -90)
-      // Ensure every cash_drawer_days deduction from loopStart..cashDay is loaded
-      // before summing carry (prevents dropping remittances older than 14 days).
-      await preloadCashDrawer({ scopes: [branchId], from: loopStart, to: cashDay })
-      const [cashIn, doctorFees, priorCashIn] = await Promise.all([
-        fetchBranchCashCollected({ branchId, cashDay }),
-        fetchBranchDoctorFeesCashDay({ branchId, cashDay }),
-        fetchBranchCashCollected({ branchId, cashDay: priorCashDay }),
-      ])
-      if (cashIn == null) return null
-      let carry = 0
-      if (priorCashDay >= loopStart) {
-        for (let d = loopStart; d <= priorCashDay; d = shiftDateKeyLocal(d, 1)) {
-        const [dayCash, dayDoctor] = await Promise.all([
-          d === priorCashDay && priorCashIn != null
-            ? Promise.resolve(priorCashIn)
-            : fetchBranchCashCollected({ branchId, cashDay: d }),
-          fetchBranchDoctorFeesCashDay({ branchId, cashDay: d }),
-        ])
-        if (dayCash == null) continue
-        const dayExpense = expenses
-          .filter(
-            (e) =>
-              e.expenseDate === d &&
-              e.status === 'active' &&
-              e.deductCash &&
-              expenseMatchesCashBranch(e.branchId, branchId),
-          )
-          .reduce((n, e) => n + (e.amount || 0), 0)
-        const dayManual = readManualCashDeducted(branchId, d)
-        carry += dayCash - dayExpense - (dayDoctor ?? 0) - dayManual
-        }
-      }
-      const beginning = Math.max(0, carry)
-      const manualDeducted = readManualCashDeducted(branchId, cashDay)
-      const expenseCashOut = expenses
-        .filter(
-          (e) =>
-            e.expenseDate === cashDay &&
-            e.status === 'active' &&
-            e.deductCash &&
-            expenseMatchesCashBranch(e.branchId, branchId),
-        )
-        .reduce((n, e) => n + (e.amount || 0), 0)
-      const doctorFeesCashDay = doctorFees ?? 0
-      const priorDayExpenseCashOut = expenses
-        .filter(
-          (e) =>
-            e.expenseDate === priorCashDay &&
-            e.status === 'active' &&
-            e.deductCash &&
-            expenseMatchesCashBranch(e.branchId, branchId),
-        )
-        .reduce((n, e) => n + (e.amount || 0), 0)
-      const ending = Math.max(
-        0,
-        beginning + cashIn - expenseCashOut - manualDeducted - doctorFeesCashDay,
-      )
-      return {
-        ok: true,
-        branchId,
-        cashDay,
-        priorCashDay,
-        beginning,
-        beginningSource: 'legacy_client',
-        lastConfirmedDate: null,
-        unclosedDays: (priorCashIn ?? 0) > 0 ? 1 : 0,
-        carriedBalance: beginning,
-        cashIn,
-        expenseCashOut,
-        doctorFeesCashDay,
-        manualDeducted,
-        ending,
-        priorDayComputedCash: priorCashIn ?? 0,
-        cashOnHandEpoch: cashOnHandEpochForBranch(branchId),
-        priorDayDoctorFees: 0,
-        priorDayExpenseCashOut,
-        priorDayEnding: beginning,
-        priorDayConfirmedEnding: null,
-        priorDayComputedEnding: beginning,
-        carryReconcileGap: 0,
-      }
-    }
-
-    if (showCompanyCashOnHand) {
-      setBranchCashState(null)
-      void fetchOrgCashOnHandState({ cashDay }).then((result) => {
-        if (cancelled) return
-        setOrgCashState(result.state)
-        setCohFromCache(false)
-        setCashOnHandError(result.state ? null : result.message ?? null)
-      })
-      return () => {
-        cancelled = true
-      }
-    }
-
-    setOrgCashState(null)
-    if (!cashBranchId) {
-      setBranchCashState(null)
+    if (showCompanyCashOnHand || !cashBranchId) {
+      setCashOnBranchPreview(null)
       setCashOnHandError(null)
       return
     }
 
-    void (async () => {
-      const result = await fetchBranchCashOnHandState({
-        branchId: cashBranchId,
-        cashDay,
-      })
+    void fetchCashOnBranchState({ branchId: cashBranchId, businessDay: todayKey }).then((st) => {
       if (cancelled) return
-      if (result.state) {
-        setBranchCashState(result.state)
-        setCohFromCache(result.fromCache === true)
+      setCashOnBranchPreview(st)
+      if (st?.ok) {
         setCashOnHandError(null)
-        return
-      }
-      setCohFromCache(false)
-      const legacy = await legacyBranchState(cashBranchId)
-      if (cancelled) return
-      if (legacy) {
-        setBranchCashState(legacy)
+      } else {
         setCashOnHandError(
-          result.failure === 'cooldown' || result.failure === 'rate_limit'
-            ? (result.message ?? null)
-            : null,
+          st?.error ??
+            'Could not load Cash on Branch. Apply migrations 20261215000142 and 20261215000143.',
         )
-        return
       }
-      setBranchCashState(null)
-      setCashOnHandError(result.message ?? 'Could not load Cash on Hand')
-    })()
+    })
 
     return () => {
       cancelled = true
     }
-  }, [showCompanyCashOnHand, scopeBranchId, cashBranchId, todayKey, cashTick])
+  }, [showCompanyCashOnHand, cashBranchId, todayKey, salesRpcTick])
 
   const scopedSales = useMemo(
     () => (scopeBranchId ? sales.filter((s) => s.branchId === scopeBranchId) : sales),
@@ -1583,166 +1272,32 @@ function BranchOpsDashboard() {
   }
 
   const cash = useMemo(() => {
-    void cashTick
-    const cashDay = manilaDateKey()
-    const priorCashDay = cashPriorBusinessDateKey(cashDay)
-
-    if (showCompanyCashOnHand && orgCashState) {
-      const {
-        beginning,
-        ending,
-        cashIn,
-        expenseCashOut,
-        doctorFeesCashDay,
-        manualDeducted,
-        unclosedDays,
-        carriedBalance,
-      } = orgCashState
-      const priorDayComputedCash = orgCashState.branches.reduce(
-        (n, b) => n + b.priorDayComputedCash,
-        0,
-      )
-      const priorDayDoctorFees = orgCashState.branches.reduce(
-        (n, b) => n + b.priorDayDoctorFees,
-        0,
-      )
-      const priorDayExpenseCashOut = orgCashState.branches.reduce(
-        (n, b) => n + b.priorDayExpenseCashOut,
-        0,
-      )
-      const deducted = expenseCashOut + manualDeducted + doctorFeesCashDay
-      const branchEndings: Record<string, number> = {}
-      const confirmDates = orgCashState.branches
-        .map((b) => b.lastConfirmedDate)
-        .filter((d): d is string => Boolean(d))
-        .sort()
-      for (const row of orgCashState.branches) {
-        if (row.branchId) branchEndings[row.branchId] = row.ending
-      }
+    if (showCompanyCashOnHand) {
       return {
-        beginning,
-        ending,
-        deducted,
-        expenseCashOut,
-        manualDeducted,
-        doctorFeesCashDay,
-        cashDay,
-        priorCashDay,
-        lastConfirmedDate: confirmDates.at(-1) ?? null,
-        beginningSource: 'combined',
         companyCombined: true as const,
-        cashReady: true,
-        cashIn,
-        unclosedDays,
-        carriedBalance,
-        priorDayComputedCash,
-        priorDayDoctorFees,
-        priorDayExpenseCashOut,
-        priorDayEnding: beginning,
-        priorDayConfirmedEnding: null as number | null,
-        priorDayComputedEnding: 0,
-        carryReconcileGap: 0,
-        cashOnHandEpoch: null as string | null,
-        branchEndings,
+        cashReady: false,
+        ending: 0,
+        cashIn: 0,
+        beginning: 0,
       }
     }
-
-    if (branchCashState && !showCompanyCashOnHand && cashBranchId) {
-      const {
-        cashIn,
-        doctorFeesCashDay,
-        manualDeducted,
-        unclosedDays,
-        carriedBalance,
-        priorDayComputedCash,
-        lastConfirmedDate,
-        beginningSource,
-      } = branchCashState
-      const clientTodayDeduct = branchDeductExpensesOnDay(scopedExpenses, cashBranchId, cashDay)
-      const clientPriorDeduct = branchDeductExpensesOnDay(
-        scopedExpenses,
-        cashBranchId,
-        priorCashDay,
-      )
-      const priorGap = Math.max(
-        0,
-        clientPriorDeduct - branchCashState.priorDayExpenseCashOut,
-      )
-      const todayGap = Math.max(0, clientTodayDeduct - branchCashState.expenseCashOut)
-      const beginning = Math.max(0, branchCashState.beginning - priorGap)
-      const expenseCashOut = branchCashState.expenseCashOut + todayGap
-      const ending = Math.max(
-        0,
-        branchCashState.ending - priorGap - todayGap,
-      )
-      const deducted = expenseCashOut + manualDeducted + doctorFeesCashDay
+    if (cashOnBranchPreview?.ok) {
       return {
-        beginning,
-        ending,
-        deducted,
-        expenseCashOut,
-        manualDeducted,
-        doctorFeesCashDay,
-        cashDay,
-        priorCashDay,
-        lastConfirmedDate: lastConfirmedDate ?? null,
-        beginningSource,
         companyCombined: false as const,
         cashReady: true,
-        cashIn,
-        unclosedDays,
-        carriedBalance,
-        priorDayComputedCash,
-        priorDayDoctorFees: branchCashState.priorDayDoctorFees,
-        priorDayExpenseCashOut: Math.max(
-          branchCashState.priorDayExpenseCashOut,
-          clientPriorDeduct,
-        ),
-        priorDayEnding: branchCashState.priorDayEnding,
-        priorDayConfirmedEnding: branchCashState.priorDayConfirmedEnding,
-        priorDayComputedEnding: branchCashState.priorDayComputedEnding,
-        carryReconcileGap: branchCashState.carryReconcileGap,
-        cashOnHandEpoch: branchCashState.cashOnHandEpoch,
-        branchEndings: {} as Record<string, number>,
+        ending: cashOnBranchPreview.ending,
+        cashIn: cashOnBranchPreview.cashIn,
+        beginning: cashOnBranchPreview.beginning,
       }
     }
-
     return {
-      beginning: 0,
-      ending: 0,
-      deducted: 0,
-      expenseCashOut: 0,
-      manualDeducted: 0,
-      doctorFeesCashDay: 0,
-      cashDay,
-      priorCashDay,
-      lastConfirmedDate: null as string | null,
-      beginningSource: '',
-      companyCombined: showCompanyCashOnHand,
+      companyCombined: false as const,
       cashReady: false,
+      ending: 0,
       cashIn: 0,
-      unclosedDays: 0,
-      carriedBalance: 0,
-      priorDayComputedCash: 0,
-      priorDayDoctorFees: 0,
-      priorDayExpenseCashOut: 0,
-      priorDayEnding: 0,
-      priorDayConfirmedEnding: null as number | null,
-      priorDayComputedEnding: 0,
-      carryReconcileGap: 0,
-      cashOnHandEpoch: null as string | null,
-      branchEndings: {} as Record<string, number>,
+      beginning: 0,
     }
-  }, [
-    cashScope,
-    cashTick,
-    cashBranchId,
-    scopedExpenses,
-    showCompanyCashOnHand,
-    companyCashScopes,
-    orgCashState,
-    branchCashState,
-  ])
+  }, [cashOnBranchPreview, showCompanyCashOnHand])
 
   const customerBirthdays = useMemo(() => {
     const todayList: BirthdayCard[] = []
@@ -1796,116 +1351,6 @@ function BranchOpsDashboard() {
     return { today: todayList, upcoming: upcoming.slice(0, 12) }
   }, [scopeBranchId, now])
 
-  function openDeductCash() {
-    setDeductAmount('')
-    setDeductOpen(true)
-  }
-
-  function openConfirmPriorClose() {
-    const suggested =
-      cash.priorDayComputedEnding > 0
-        ? cash.priorDayComputedEnding
-        : cash.beginning
-    setConfirmCloseAmount(String(suggested || ''))
-    setConfirmCloseOpen(true)
-  }
-
-  async function submitConfirmPriorClose() {
-    const amount = Number(String(confirmCloseAmount).replace(/[^\d.]/g, ''))
-    if (!Number.isFinite(amount) || amount < 0) {
-      toast.error('Enter the official closing cash for the prior business day')
-      return
-    }
-    if (!cashBranchId) return
-    setConfirmCloseSaving(true)
-    try {
-      await writeConfirmedCash(
-        cashScopeForBranch(cashBranchId, scopeBranchName),
-        cash.priorCashDay,
-        amount,
-      )
-      setCashTick((n) => n + 1)
-      setConfirmCloseOpen(false)
-      toast.success('Prior day COH saved', {
-        description: `${formatCashDayLabel(cash.priorCashDay)} closing ${formatPesoExact(amount)} is now today’s carried over balance.`,
-      })
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not save closing balance')
-    } finally {
-      setConfirmCloseSaving(false)
-    }
-  }
-
-  function openRecoverCash() {
-    const priorCashDay = cash.priorCashDay
-    setRecoverAmounts({
-      [BRANCH_IDS.sanMateo]: String(readConfirmedCash(BRANCH_IDS.sanMateo, priorCashDay) ?? ''),
-      [BRANCH_IDS.pasig]: String(readConfirmedCash(BRANCH_IDS.pasig, priorCashDay) ?? ''),
-      [BRANCH_IDS.cainta]: String(readConfirmedCash(BRANCH_IDS.cainta, priorCashDay) ?? ''),
-      [BRANCH_IDS.lipa]: String(readConfirmedCash(BRANCH_IDS.lipa, priorCashDay) ?? ''),
-    })
-    setRecoverOpen(true)
-  }
-
-  async function submitRecoverCash() {
-    const priorCashDay = cash.priorCashDay
-    const clinics = [
-      { branchId: BRANCH_IDS.sanMateo, label: 'San Mateo' },
-      { branchId: BRANCH_IDS.pasig, label: 'Pasig' },
-      { branchId: BRANCH_IDS.cainta, label: 'Cainta' },
-      { branchId: BRANCH_IDS.lipa, label: 'Lipa' },
-    ].map((c) => ({
-      branchId: c.branchId,
-      confirmedEnding: Math.max(0, Number(String(recoverAmounts[c.branchId] ?? '').replace(/[^\d.]/g, '')) || 0),
-    }))
-    if (clinics.every((c) => c.confirmedEnding <= 0)) {
-      toast.error('Enter at least one clinic’s cash on hand amount')
-      return
-    }
-    setRecoverSaving(true)
-    try {
-      const total = await recoverCompanyCashOnHand({ dateKey: priorCashDay, clinics })
-      setCashTick((n) => n + 1)
-      setRecoverOpen(false)
-      toast.success('Cash on hand recovered', {
-        description: `Saved ${formatPesoExact(total)} as prior-day ending (today’s Beginning) for the 4 company clinics.`,
-      })
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not recover cash on hand')
-    } finally {
-      setRecoverSaving(false)
-    }
-  }
-
-  async function submitDeductCash() {
-    const amount = Number(String(deductAmount).replace(/[^\d.]/g, ''))
-    if (!Number.isFinite(amount) || amount <= 0) {
-      toast.error('Please enter exact cash')
-      return
-    }
-    if (amount > cash.ending) {
-      toast.error('Deduction cannot exceed ending cash')
-      return
-    }
-    setDeductSaving(true)
-    try {
-      const nextManual = cash.manualDeducted + amount
-      const scope = showCompanyCashOnHand ? HQ_CASH_SCOPE : cashScope
-      const cashDay = cash.cashDay
-      await writeManualCashDeducted(scope, cashDay, nextManual)
-      setCashTick((n) => n + 1)
-      setDeductOpen(false)
-      setDeductAmount('')
-      toast.success('Cash deducted', {
-        description: `${formatPesoExact(amount)} removed from ${branchLabel} drawer (saved to Supabase).`,
-      })
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not deduct cash')
-    } finally {
-      setDeductSaving(false)
-    }
-  }
-
   const rangeLabel = formatRangeLabel(rangeFrom, rangeTo)
   const clinicNetHint =
     'Clinic net from Supabase (doctor’s procedure = clinic net). Not the same as Actual Sales (gross) or Cash on Hand.'
@@ -1956,118 +1401,6 @@ function BranchOpsDashboard() {
       ) : null}
 
       <LowStockPanel />
-
-      <Dialog
-        open={deductOpen}
-        onClose={() => {
-          if (deductSaving) return
-          setDeductOpen(false)
-        }}
-        title="Deduct Cash"
-        description="Please enter exact cash to deduct from today's drawer."
-        confirmLabel={deductSaving ? 'Saving…' : 'Deduct Cash'}
-        onConfirm={submitDeductCash}
-        destructive
-      >
-        <label className="block text-sm">
-          <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-            Exact cash (₱)
-          </span>
-          <input
-            type="text"
-            inputMode="decimal"
-            autoFocus
-            className="h-11 w-full rounded-[10px] border border-border bg-white px-3 text-sm text-[#073D2C] outline-none focus:border-emerald-800/40 focus:ring-2 focus:ring-emerald-900/10"
-            placeholder="0.00"
-            value={deductAmount}
-            onChange={(e) => setDeductAmount(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                submitDeductCash()
-              }
-            }}
-          />
-          <span className="mt-1.5 block text-xs text-slate-500">
-            Available in drawer: {formatPesoExact(cash.ending)}
-          </span>
-        </label>
-      </Dialog>
-
-      <Dialog
-        open={confirmCloseOpen}
-        onClose={() => {
-          if (confirmCloseSaving) return
-          setConfirmCloseOpen(false)
-        }}
-        title="Confirm prior day COH"
-        description={`Official physical cash left in the drawer at the end of ${formatCashDayLabel(cash.priorCashDay)} (after deduct cash / expenses / doctor payouts). Use your worksheet total when it already matches the real till.`}
-        confirmLabel={confirmCloseSaving ? 'Saving…' : 'Save closing balance'}
-        onConfirm={submitConfirmPriorClose}
-      >
-        <label className="block text-sm">
-          <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-            Closing cash (₱) — {formatCashDayLabel(cash.priorCashDay)}
-          </span>
-          <input
-            type="text"
-            inputMode="decimal"
-            autoFocus
-            className="h-11 w-full rounded-[10px] border border-border bg-white px-3 text-sm text-[#073D2C] outline-none focus:border-emerald-800/40 focus:ring-2 focus:ring-emerald-900/10"
-            placeholder="0.00"
-            value={confirmCloseAmount}
-            onChange={(e) => setConfirmCloseAmount(e.target.value)}
-          />
-          <span className="mt-1.5 block text-xs text-slate-500">
-            System computed close (before override):{' '}
-            {formatPesoExact(cash.priorDayComputedEnding || cash.beginning)}
-          </span>
-        </label>
-      </Dialog>
-
-      <Dialog
-        open={recoverOpen}
-        onClose={() => {
-          if (recoverSaving) return
-          setRecoverOpen(false)
-        }}
-        title="Recover clinic cash on hand"
-        description="Old balances lived only on each clinic PC. Enter the last Ending cash from San Mateo, Pasig, Cainta, and Lipa (call each branch or open Dashboard once on that clinic computer while online). Amounts save to Supabase as yesterday’s beginning."
-        confirmLabel={recoverSaving ? 'Saving…' : 'Save to Supabase'}
-        onConfirm={submitRecoverCash}
-        wide
-      >
-        <div className="space-y-3">
-          {(
-            [
-              [BRANCH_IDS.sanMateo, 'San Mateo'],
-              [BRANCH_IDS.pasig, 'Pasig'],
-              [BRANCH_IDS.cainta, 'Cainta'],
-              [BRANCH_IDS.lipa, 'Lipa'],
-            ] as const
-          ).map(([id, label]) => (
-            <label key={id} className="block text-sm">
-              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                {label} ending (₱)
-              </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                className="h-11 w-full rounded-[10px] border border-border bg-white px-3 text-sm text-[#073D2C] outline-none focus:border-emerald-800/40 focus:ring-2 focus:ring-emerald-900/10"
-                placeholder="0.00"
-                value={recoverAmounts[id] ?? ''}
-                onChange={(e) =>
-                  setRecoverAmounts((prev) => ({ ...prev, [id]: e.target.value }))
-                }
-              />
-            </label>
-          ))}
-          <p className="text-xs text-slate-500">
-            Tip: On each clinic PC, open Admin Dashboard while signed in — that also uploads
-            local cash confirms to Supabase automatically.
-          </p>
-        </div>
-      </Dialog>
 
       {/* Welcome */}
       <section className="relative rounded-2xl bg-[#05281F] text-white shadow-[0_16px_40px_rgba(5,40,31,0.28)]">
@@ -2345,193 +1678,45 @@ function BranchOpsDashboard() {
               <Wallet className="h-4 w-4" />
             </span>
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-              Cash on Hand
+              Cash on Branch
             </p>
           </div>
           {cashOnHandError ? (
             <p className="mt-2 text-xs leading-snug text-amber-900/90">{cashOnHandError}</p>
           ) : null}
           <p className="mt-2 text-[10px] leading-snug text-slate-500">
-            Cash on Hand loads from the server at most every{' '}
-            {Math.round(COH_CROSS_TAB_THROTTLE_MS / 1000)} seconds per browser (reduces errors and
-            load). Wait up to that long after new expenses or deduct cash for the balance here to
-            match the server.
-            {cohFromCache ? (
-              <span className="font-medium text-amber-800">
-                {' '}
-                Showing the last loaded balance until the next refresh window.
-              </span>
-            ) : null}
+            Physical drawer only (calendar day Manila). Full register, cash payments, and deduct
+            cash live on{' '}
+            <span className="font-semibold text-slate-700">Cash on Branch</span> — not Payment
+            Summary or card sales.
           </p>
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-slate-50 px-3.5 py-3 ring-1 ring-slate-200/70">
-              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                Carried over
-              </p>
-              <p className="mt-1.5 font-metric text-lg font-semibold text-slate-900">
-                {cash.cashReady ? formatPesoExact(cash.beginning) : '—'}
-              </p>
-              {cash.cashReady ? (
-                <p className="mt-1 text-[10px] font-medium leading-snug text-slate-500">
-                  {cashCarriedOverCaption(cash)}
-                </p>
-              ) : null}
-              {cash.cashReady && !cash.companyCombined ? (
-                <p className="mt-2 text-[10px] leading-snug text-slate-600">
-                  Prior day ({formatCashDayLabel(cash.priorCashDay)}): cash{' '}
-                  {formatPesoExact(cash.priorDayComputedCash)}
-                  {cash.priorDayDoctorFees > 0 ? (
-                    <>
-                      {' '}
-                      · doctor cash payout −{formatPesoExact(cash.priorDayDoctorFees)}
-                    </>
-                  ) : null}
-                  {cash.priorDayExpenseCashOut > 0 ? (
-                    <>
-                      {' '}
-                      · expenses −{formatPesoExact(cash.priorDayExpenseCashOut)}
-                    </>
-                  ) : null}
-                  {cash.priorDayConfirmedEnding != null && cash.priorDayConfirmedEnding > 0 ? (
-                    <>
-                      {' '}
-                      · official close {formatPesoExact(cash.priorDayConfirmedEnding)}
-                    </>
-                  ) : null}
-                </p>
-              ) : null}
-              {cash.cashReady && !cash.companyCombined && cash.priorDayDoctorFees > 0 ? (
-                <p className="mt-1 text-[10px] leading-snug text-amber-800/90">
-                  Doctor cash fees are deducted automatically from physical cash (see prior day
-                  above).
-                </p>
-              ) : null}
-            </div>
-            <div className="rounded-xl bg-emerald-50 px-3.5 py-3 ring-1 ring-emerald-100">
+          {cash.companyCombined ? (
+            <p className="mt-4 text-sm text-slate-600">
+              Select a clinic in the header to preview today&apos;s in-drawer balance, or open Cash
+              on Branch per clinic.
+            </p>
+          ) : (
+            <div className="mt-4 rounded-xl bg-emerald-50 px-3.5 py-3 ring-1 ring-emerald-100">
               <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-800/70">
-                In drawer now
+                In drawer now · {formatCashDayLabel(todayKey)}
               </p>
-              <p className="mt-1.5 font-metric text-lg font-semibold text-emerald-950">
+              <p className="mt-1.5 font-metric text-2xl font-semibold text-emerald-950">
                 {cash.cashReady ? formatPesoExact(cash.ending) : '—'}
               </p>
+              {cash.cashReady ? (
+                <p className="mt-1 text-[10px] text-slate-600">
+                  Carried {formatPesoExact(cash.beginning)} · Cash in today{' '}
+                  {formatPesoExact(cash.cashIn)}
+                </p>
+              ) : null}
             </div>
-          </div>
-          <div className="mt-3 flex items-center justify-between rounded-xl border border-dashed border-slate-200/90 bg-slate-50/60 px-3.5 py-2.5">
-            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
-              Today&apos;s cash collected
-            </p>
-            <p className="font-metric text-sm font-semibold text-[#0A2E26]">
-              {cash.cashReady ? formatPesoExact(cash.cashIn) : '—'}
-            </p>
-          </div>
-          <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
-            Physical cash tenders only — not card, GCash, or clinic net sales.
-          </p>
-          {cash.cashReady &&
-          !cash.companyCombined &&
-          cash.cashIn === 0 &&
-          metrics.dailySales > 0 ? (
-            <p className="mt-1.5 text-[10px] leading-snug text-sky-800/90">
-              Today&apos;s clinic sales include non-cash payments — COH only increases when a
-              sale is paid with <span className="font-semibold">Cash</span> at checkout.
-            </p>
-          ) : null}
-          {cash.cashReady ? (
-            <div className="mt-3 rounded-xl border border-amber-100/90 bg-amber-50/40 px-3.5 py-3">
-              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-900/80">
-                Today&apos;s deductions
-              </p>
-              <dl className="mt-2 space-y-1.5 text-xs text-slate-700">
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-slate-600">Deduct cash (bank / remittance)</dt>
-                  <dd className="shrink-0 font-metric font-semibold tabular-nums text-slate-900">
-                    −{formatPesoExact(cash.manualDeducted)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-slate-600">Expenses (deduct from drawer)</dt>
-                  <dd className="shrink-0 font-metric font-semibold tabular-nums text-slate-900">
-                    −{formatPesoExact(cash.expenseCashOut)}
-                  </dd>
-                </div>
-                {cash.doctorFeesCashDay > 0 ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <dt className="text-slate-600">Doctor fees (cash payout)</dt>
-                    <dd className="shrink-0 font-metric font-semibold tabular-nums text-slate-900">
-                      −{formatPesoExact(cash.doctorFeesCashDay)}
-                    </dd>
-                  </div>
-                ) : null}
-                <div className="flex items-center justify-between gap-2 border-t border-amber-200/80 pt-2">
-                  <dt className="font-semibold text-slate-800">Total deductions</dt>
-                  <dd className="shrink-0 font-metric text-sm font-bold tabular-nums text-amber-950">
-                    −{formatPesoExact(cash.deducted)}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          ) : null}
-          {cash.cashReady ? (
-            <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-relaxed text-slate-600 ring-1 ring-slate-200/80">
-              <span className="font-semibold text-slate-800">Till math: </span>
-              {formatPesoExact(cash.beginning)}
-              <span className="text-slate-400"> carried over</span>
-              {' + '}
-              {formatPesoExact(cash.cashIn)}
-              <span className="text-slate-400"> cash in</span>
-              {' − '}
-              {formatPesoExact(cash.deducted)}
-              <span className="text-slate-400"> deductions</span>
-              {' = '}
-              <span className="font-semibold text-emerald-900">{formatPesoExact(cash.ending)}</span>
-              <span className="text-slate-400"> in drawer</span>
-            </p>
-          ) : null}
-          {cash.companyCombined ? (
-            <p className="mt-2 text-[11px] font-medium text-[#073D2C]">
-              Combined drawer: San Mateo, Pasig, Cainta, and Lipa.
-            </p>
-          ) : null}
+          )}
           <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
-            {(branchOwner || hqView) ? (
-              <Button type="button" variant="gold" className="rounded-xl" onClick={openDeductCash}>
-                <Minus className="mr-1.5 h-3.5 w-3.5" />
-                Deduct Cash
+            <Link to="/admin/dashboard/cash-on-branch">
+              <Button type="button" variant="gold" className="rounded-xl">
+                Open Cash on Branch
               </Button>
-            ) : null}
-            {cashBranchId ? (
-              <Button
-                type="button"
-                variant="secondary"
-                className="rounded-xl"
-                onClick={() => {
-                  setCashLedgerOpen(true)
-                  void loadCashLedger()
-                }}
-              >
-                Cash Ledger
-              </Button>
-            ) : null}
-            {cashBranchId && hqView && !branchOwner ? (
-              <Button
-                type="button"
-                variant="secondary"
-                className="rounded-xl"
-                onClick={openConfirmPriorClose}
-              >
-                HQ: lock prior day COH
-              </Button>
-            ) : null}
-            {cash.companyCombined ? (
-              <Button
-                type="button"
-                variant="secondary"
-                className="rounded-xl"
-                onClick={openRecoverCash}
-              >
-                Recover clinic cash
-              </Button>
-            ) : null}
+            </Link>
             <Link
               to="/admin/operations/expenses"
               className="text-xs font-semibold text-slate-500 hover:text-emerald-800"
@@ -2732,85 +1917,6 @@ function BranchOpsDashboard() {
         © {new Date().getFullYear()} Imajica Medical Aesthetics
       </p>
 
-      {cashLedgerOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]">
-          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">
-                  Cash on Hand Ledger — {branchLabel}
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Day-by-day cash timeline (by expense / activity date)
-                  {cashLedger?.epochDate ? ` · Since ${cashLedger.epochDate}` : ''}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                className="rounded-xl"
-                onClick={() => setCashLedgerOpen(false)}
-              >
-                Close
-              </Button>
-            </div>
-            <div className="overflow-auto p-4">
-              {cashLedgerLoading ? (
-                <p className="py-10 text-center text-sm text-slate-500">Loading cash ledger…</p>
-              ) : !cashLedger ? (
-                <p className="py-10 text-center text-sm text-amber-800">
-                  Cash Ledger RPC not yet enabled on Supabase. Run migration{' '}
-                  <code className="rounded bg-amber-50 px-1.5 py-0.5 text-xs">
-                    20261203000123_fix_cash_on_hand_doctor_fees_and_rpc.sql
-                  </code>{' '}
-                  to view the server-side day-by-day audit trail.
-                </p>
-              ) : cashLedger.rows.length === 0 ? (
-                <p className="py-10 text-center text-sm text-slate-500">
-                  No cash transactions recorded in this period.
-                </p>
-              ) : (
-                <table className="w-full min-w-[36rem] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                      <th className="px-3 py-2.5">Business Day</th>
-                      <th className="px-3 py-2.5 text-right">Cash In</th>
-                      <th className="px-3 py-2.5 text-right">Expenses</th>
-                      <th className="px-3 py-2.5 text-right">Doctor Cash</th>
-                      <th className="px-3 py-2.5 text-right">Deduct Cash</th>
-                      <th className="px-3 py-2.5 text-right">Ending Balance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cashLedger.rows.map((row) => (
-                      <tr key={row.date} className="border-t border-slate-100 hover:bg-slate-50/70">
-                        <td className="px-3 py-2.5 font-medium text-slate-900">{row.date}</td>
-                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-emerald-800">
-                          {row.cashIn > 0 ? `+${formatPesoExact(row.cashIn)}` : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-rose-700">
-                          {row.expenseCashOut > 0 ? `−${formatPesoExact(row.expenseCashOut)}` : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-rose-700">
-                          {row.doctorFeesCashDay > 0
-                            ? `−${formatPesoExact(row.doctorFeesCashDay)}`
-                            : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-metric tabular-nums text-amber-800">
-                          {row.manualDeducted > 0 ? `−${formatPesoExact(row.manualDeducted)}` : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-metric font-semibold tabular-nums text-slate-950">
-                          {formatPesoExact(row.runningEnding)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   )
 }
