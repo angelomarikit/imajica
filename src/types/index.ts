@@ -296,6 +296,9 @@ export interface Appointment {
   clientStatus?: string
   /** Marketing snapshot at booking (immutable in DB). */
   isNewClientBooking?: boolean
+  /** Team tracking: New | Old | New Client - Walk In */
+  clientTrackingTag?: string
+  clientTrackingTagTeam?: 'marketing' | 'clinic'
   bookingDate?: string
   clinic?: string
   campaignPromo?: string

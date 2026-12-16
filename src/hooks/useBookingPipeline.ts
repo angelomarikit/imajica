@@ -20,6 +20,7 @@ export function useBookingPipeline(from: string, to: string, branchId: string | 
   const [rows, setRows] = useState<BookingPipelineRow[]>([])
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [error, setError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
 
   useEffect(() => {
     if (!isSupabaseConfigured || !from || !to) {
@@ -47,7 +48,13 @@ export function useBookingPipeline(from: string, to: string, branchId: string | 
     return () => {
       cancelled = true
     }
-  }, [from, to, branchId])
+  }, [from, to, branchId, reloadTick])
 
-  return { rows, loading, error, configured: isSupabaseConfigured }
+  return {
+    rows,
+    loading,
+    error,
+    configured: isSupabaseConfigured,
+    reload: () => setReloadTick((n) => n + 1),
+  }
 }

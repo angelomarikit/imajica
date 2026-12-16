@@ -16,6 +16,7 @@ export type BookingPipelineRow = {
   clientName: string
   phone: string
   isNew: boolean
+  clientTrackingTag?: string
 }
 
 export type BranchBookingTotal = {
@@ -72,6 +73,7 @@ export async function fetchBookingPipeline(input: {
       clientName: String(row.client_name ?? 'Client'),
       phone: String(row.phone ?? ''),
       isNew: Boolean(row.is_new),
+      clientTrackingTag: row.client_tracking_tag ? String(row.client_tracking_tag) : undefined,
     }
   })
 }

@@ -10,6 +10,7 @@ import {
   csrCreateIntakeBooking,
   listCsrTreatments,
 } from '@/services/csrMarketingService'
+import { CLIENT_TRACKING_TAGS } from '@/constants/clientTrackingTag'
 import { cn } from '@/utils/cn'
 
 const fieldLabel = 'mb-1 block text-[11px] font-bold uppercase tracking-[0.1em] text-charcoal'
@@ -70,6 +71,7 @@ export function CsrBookAppointmentPage() {
   const [intervalMinutes, setIntervalMinutes] = useState<IntervalMinutes>(60)
   const [time, setTime] = useState('10:00')
   const [source, setSource] = useState<string>('Other')
+  const [clientTrackingTag, setClientTrackingTag] = useState<string>('New')
   const [saving, setSaving] = useState(false)
 
   const timeSlots = useMemo(() => buildIntervalSlots(intervalMinutes), [intervalMinutes])
@@ -117,6 +119,10 @@ export function CsrBookAppointmentPage() {
       toast.error('Select a valid time interval')
       return
     }
+    if (!clientTrackingTag) {
+      toast.error('Client tracking tag is required')
+      return
+    }
 
     setSaving(true)
     try {
@@ -132,6 +138,7 @@ export function CsrBookAppointmentPage() {
         preferredProcedure: preferredProcedure.trim() || null,
         durationMinutes: intervalMinutes,
         marketingSource: source || 'Other',
+        clientTrackingTag,
       })
       toast.success('Booking added for this branch')
       navigate('/admin/csr/calendar', { state: { createdId: id } })
@@ -332,6 +339,24 @@ export function CsrBookAppointmentPage() {
               ))}
             </select>
             <p className="mt-1.5 text-xs text-slate-ui">Only clinics assigned to your CSR account.</p>
+          </label>
+
+          <label className="block">
+            <span className={fieldLabel}>
+              Client tracking tag <span className="text-red-500">*</span>
+            </span>
+            <select
+              className={fieldControl}
+              value={clientTrackingTag}
+              onChange={(e) => setClientTrackingTag(e.target.value)}
+              required
+            >
+              {CLIENT_TRACKING_TAGS.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag === 'Old' ? 'Existing client (Old)' : tag}
+                </option>
+              ))}
+            </select>
           </label>
 
           <label className="block">

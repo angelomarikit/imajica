@@ -82,6 +82,7 @@ export type CreateAppointmentInput = {
   notes?: string
   status?: AppointmentStatus
   clientStatus?: string
+  clientTrackingTag?: string
   clinic?: string
   campaignPromo?: string
   promoCode?: string
@@ -264,6 +265,8 @@ const SELECT_FIELDS = `
   promo_code,
   client_status,
   is_new_client_booking,
+  client_tracking_tag,
+  client_tracking_tag_team,
   clinic,
   down_payment,
   staff_name,
@@ -609,6 +612,10 @@ function buildAppointmentInsertPayload(
     campaign_promo: appointment.campaignPromo ?? null,
     promo_code: appointment.promoCode ?? null,
     client_status: appointment.clientStatus ?? null,
+    client_tracking_tag: appointment.clientTrackingTag ?? null,
+    client_tracking_tag_team: appointment.clientTrackingTag
+      ? ('clinic' as const)
+      : null,
     clinic: appointment.clinic ?? null,
     down_payment: appointment.downPayment ?? 0,
     staff_name: appointment.staffName ?? null,
@@ -665,6 +672,11 @@ function mapRpcAppointmentRow(row: Record<string, unknown>): Appointment {
       row.is_new_client_booking === undefined || row.is_new_client_booking === null
         ? undefined
         : Boolean(row.is_new_client_booking),
+    clientTrackingTag: row.client_tracking_tag ? String(row.client_tracking_tag) : undefined,
+    clientTrackingTagTeam:
+      row.client_tracking_tag_team === 'marketing' || row.client_tracking_tag_team === 'clinic'
+        ? row.client_tracking_tag_team
+        : undefined,
     bookingDate: row.booking_date ? String(row.booking_date).slice(0, 10) : undefined,
     clinic: row.clinic ? String(row.clinic) : undefined,
     campaignPromo: row.campaign_promo ? String(row.campaign_promo) : undefined,
@@ -839,6 +851,8 @@ export async function createAppointment(input: CreateAppointmentInput): Promise<
       durationMinutes,
       status: input.status ?? 'pending',
       clientStatus: input.clientStatus?.trim() || 'New',
+      clientTrackingTag: input.clientTrackingTag?.trim() || undefined,
+      clientTrackingTagTeam: input.clientTrackingTag?.trim() ? 'clinic' : undefined,
       bookingDate: input.bookingDate || toDateKey(new Date()),
       clinic: input.clinic?.trim() || undefined,
       campaignPromo: input.campaignPromo?.trim() || undefined,
@@ -940,6 +954,8 @@ export async function createAppointment(input: CreateAppointmentInput): Promise<
     durationMinutes,
     status: input.status ?? 'pending',
     clientStatus: input.clientStatus?.trim() || 'New',
+    clientTrackingTag: input.clientTrackingTag?.trim() || undefined,
+    clientTrackingTagTeam: input.clientTrackingTag ? 'clinic' : undefined,
     bookingDate: input.bookingDate || toDateKey(new Date()),
     clinic: input.clinic?.trim() || undefined,
     campaignPromo: input.campaignPromo?.trim() || undefined,
@@ -1084,6 +1100,8 @@ type AppointmentJoinedRow = {
   promo_code?: string | null
   client_status?: string | null
   is_new_client_booking?: boolean | null
+  client_tracking_tag?: string | null
+  client_tracking_tag_team?: string | null
   clinic?: string | null
   down_payment?: number | null
   staff_name?: string | null
@@ -1127,6 +1145,11 @@ function mapJoinedRowToAppointment(row: AppointmentJoinedRow): Appointment {
     clientStatus: row.client_status ?? undefined,
     isNewClientBooking:
       row.is_new_client_booking == null ? undefined : Boolean(row.is_new_client_booking),
+    clientTrackingTag: row.client_tracking_tag ?? undefined,
+    clientTrackingTagTeam:
+      row.client_tracking_tag_team === 'marketing' || row.client_tracking_tag_team === 'clinic'
+        ? row.client_tracking_tag_team
+        : undefined,
     bookingDate: row.booking_date ?? undefined,
     clinic: row.clinic ?? undefined,
     campaignPromo: row.campaign_promo ?? undefined,

@@ -11,7 +11,16 @@ import {
   type BookingBucket,
 } from '@/constants/bookingPipeline'
 import { useBookingPipeline, usePipelineBranchId } from '@/hooks/useBookingPipeline'
+import {
+  CLIENT_TRACKING_TAGS,
+  clientTrackingTagLabel,
+  isClientTrackingTag,
+} from '@/constants/clientTrackingTag'
+import { setAppointmentClientTrackingTag } from '@/services/appointmentTrackingTagService'
 import { countByBucket, defaultPipelineRange } from '@/services/bookingPipelineService'
+import { useAuth } from '@/contexts/AuthContext'
+import { canAccessClinicOps, canAccessMarketing } from '@/utils/franchiseAccess'
+import { toast } from 'sonner'
 
 function formatWhen(iso: string) {
   return new Date(iso).toLocaleString('en-PH', {
@@ -38,7 +47,9 @@ export function BookingPipelinePage() {
   const bucketParam = params.get('bucket')
   const bucket: BookingBucket = isBookingBucket(bucketParam) ? bucketParam : 'show'
   const branchId = usePipelineBranchId()
-  const { rows, loading, error, configured } = useBookingPipeline(from, to, branchId)
+  const { user } = useAuth()
+  const canEditTag = canAccessMarketing(user) || canAccessClinicOps(user)
+  const { rows, loading, error, configured, reload } = useBookingPipeline(from, to, branchId)
   const counts = countByBucket(rows)
   const [query, setQuery] = useState('')
 
@@ -166,8 +177,47 @@ export function BookingPipelinePage() {
                   <td className="px-4 py-3">
                     <p className="font-medium text-[#073D2C]">{row.clientName}</p>
                     <p className="text-xs text-slate-ui">
-                      {row.isNew ? 'New client' : 'Existing client'}
+                      {row.clientTrackingTag
+                        ? clientTrackingTagLabel(row.clientTrackingTag)
+                        : row.isNew
+                          ? 'New client'
+                          : 'Existing client'}
+                      {row.clientTrackingTag ? null : (
+                        <span className="text-slate-400"> · auto</span>
+                      )}
                     </p>
+                    {canEditTag && configured ? (
+                      <select
+                        className="mt-1 max-w-[11rem] rounded-lg border border-border bg-white px-2 py-1 text-[11px] text-charcoal"
+                        value={row.clientTrackingTag ?? ''}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          if (!isClientTrackingTag(v)) return
+                          void setAppointmentClientTrackingTag({
+                            appointmentId: row.appointmentId,
+                            tag: v,
+                          })
+                            .then(() => {
+                              toast.success('Tracking tag updated')
+                              reload()
+                            })
+                            .catch((err: unknown) => {
+                              toast.error(
+                                err instanceof Error ? err.message : 'Could not update tag',
+                              )
+                            })
+                        }}
+                      >
+                        <option value="" disabled>
+                          Set tag…
+                        </option>
+                        {CLIENT_TRACKING_TAGS.map((tag) => (
+                          <option key={tag} value={tag}>
+                            {tag === 'Old' ? 'Existing (Old)' : tag}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
                   </td>
                   <td className="px-4 py-3 text-charcoal">{row.phone || '—'}</td>
                   <td className="px-4 py-3 text-charcoal">{row.branchName}</td>

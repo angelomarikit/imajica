@@ -11,6 +11,11 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import {
+  CLIENT_TRACKING_TAGS,
+  clientTrackingTagLabel,
+  type ClientTrackingTag,
+} from '@/constants/clientTrackingTag'
 import type { Appointment, AppointmentStatus } from '@/types'
 import { formatPesoExact } from '@/utils/currency'
 import { cn } from '@/utils/cn'
@@ -99,12 +104,16 @@ export function AppointmentDetailModal({
   appointment,
   onClose,
   onUpdateStatus,
+  onUpdateTrackingTag,
   saving,
+  tagSaving,
 }: {
   appointment: Appointment | null
   onClose: () => void
   onUpdateStatus: (id: string, status: AppointmentStatus) => void | Promise<void>
+  onUpdateTrackingTag?: (id: string, tag: ClientTrackingTag) => void | Promise<void>
   saving?: boolean
+  tagSaving?: boolean
 }) {
   if (!appointment) return null
 
@@ -208,6 +217,45 @@ export function AppointmentDetailModal({
               </p>
             ) : null}
           </section>
+
+          {onUpdateTrackingTag ? (
+            <section className="rounded-[14px] border border-border bg-white p-3.5">
+              <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-ui">
+                Client tracking tag
+              </p>
+              <p className="mb-2 text-xs text-slate-ui">
+                Marketing &amp; clinic shared tag for monthly New vs Existing reporting.
+                {appointment.clientTrackingTag ? (
+                  <>
+                    {' '}
+                    Current:{' '}
+                    <span className="font-medium text-charcoal">
+                      {clientTrackingTagLabel(appointment.clientTrackingTag)}
+                    </span>
+                  </>
+                ) : null}
+              </p>
+              <select
+                className="h-10 w-full rounded-[10px] border border-border bg-white px-3 text-sm text-charcoal disabled:opacity-60"
+                disabled={Boolean(tagSaving) || busy}
+                value={appointment.clientTrackingTag ?? ''}
+                onChange={(e) => {
+                  const v = e.target.value as ClientTrackingTag
+                  if (!CLIENT_TRACKING_TAGS.includes(v)) return
+                  void onUpdateTrackingTag(appointment.id, v)
+                }}
+              >
+                <option value="" disabled>
+                  Select tag…
+                </option>
+                {CLIENT_TRACKING_TAGS.map((tag) => (
+                  <option key={tag} value={tag}>
+                    {tag === 'Old' ? 'Existing client (Old)' : tag}
+                  </option>
+                ))}
+              </select>
+            </section>
+          ) : null}
 
           <section className="rounded-[14px] border border-border bg-white p-3.5">
             <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-ui">

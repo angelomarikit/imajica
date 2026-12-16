@@ -30,6 +30,9 @@ import {
   appointmentMatchesClinicBranch,
   resolveCashOnHandBranchId,
 } from '@/services/branchService'
+import { type ClientTrackingTag } from '@/constants/clientTrackingTag'
+import { setAppointmentClientTrackingTag } from '@/services/appointmentTrackingTagService'
+import { canAccessClinicOps, canAccessMarketing } from '@/utils/franchiseAccess'
 
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const
 
@@ -96,6 +99,7 @@ export function AppointmentsPage() {
   const [selectedAppt, setSelectedAppt] = useState<Appointment | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [statusSaving, setStatusSaving] = useState(false)
+  const [tagSaving, setTagSaving] = useState(false)
   const [loadState, setLoadState] = useState<{
     loaded: boolean
     totalFromServer: number
@@ -103,6 +107,7 @@ export function AppointmentsPage() {
     serverBusy?: boolean
   }>({ loaded: false, totalFromServer: 0, afterBranchFilter: 0 })
   const { user } = useAuth()
+  const canEditTrackingTag = canAccessMarketing(user) || canAccessClinicOps(user)
   const { branches } = useBranch()
   const effectiveBranch = useEffectiveBranchId()
   const scheduleBranchScope = useMemo(() => {
@@ -202,6 +207,24 @@ export function AppointmentsPage() {
       toast.error(err instanceof Error ? err.message : 'Update failed')
     } finally {
       setStatusSaving(false)
+    }
+  }
+
+  async function updateTrackingTag(id: string, tag: ClientTrackingTag) {
+    setTagSaving(true)
+    try {
+      await setAppointmentClientTrackingTag({ appointmentId: id, tag })
+      await refresh()
+      const updated = (await listAppointments()).find((a) => a.id === id)
+      if (updated) {
+        setAppointments((prev) => prev.map((a) => (a.id === id ? updated : a)))
+        setSelectedAppt((prev) => (prev && prev.id === id ? updated : prev))
+      }
+      toast.success('Tracking tag saved')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save tracking tag')
+    } finally {
+      setTagSaving(false)
     }
   }
 
@@ -559,7 +582,9 @@ export function AppointmentsPage() {
         appointment={selectedAppt}
         onClose={() => setSelectedAppt(null)}
         onUpdateStatus={updateStatus}
+        onUpdateTrackingTag={canEditTrackingTag ? updateTrackingTag : undefined}
         saving={statusSaving}
+        tagSaving={tagSaving}
       />
 
       <AddClientScheduleModal

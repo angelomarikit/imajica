@@ -114,8 +114,8 @@ export function BookingPipelineSummary({ pipelinePath }: { pipelinePath: string 
               </p>
               <p className="mt-1 font-metric text-3xl font-semibold text-[#073D2C]">{split.newClients}</p>
               <p className="mt-1 text-xs text-emerald-900/80">
-                No paid sale before booking (snapshot at intake). Counts distinct clients by earliest
-                booking in range.
+                Uses team tracking tag when set (New / New Client - Walk In). Otherwise automatic
+                first-paid-sale rule. Distinct clients by earliest booking in range.
               </p>
             </div>
             <div className="rounded-[12px] border border-[#E8D9B8] bg-[#FBF7F0] p-4">
@@ -126,8 +126,8 @@ export function BookingPipelineSummary({ pipelinePath }: { pipelinePath: string 
                 {split.returningClients}
               </p>
               <p className="mt-1 text-xs text-[#8a6d2f]">
-                Had a paid clinic sale before this booking. After first checkout, new bookings tag as
-                Existing — past months keep original New tags.
+                Tag Old / Existing, or automatic when no manual tag. Marketing and clinic can update
+                tags on any booking.
               </p>
             </div>
             <Link

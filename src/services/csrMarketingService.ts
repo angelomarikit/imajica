@@ -111,6 +111,7 @@ export async function csrCreateIntakeBooking(input: {
   durationMinutes?: number
   marketingSource?: string | null
   marketingCampaign?: string | null
+  clientTrackingTag?: string | null
 }): Promise<string> {
   const client = requireClient()
   const { data, error } = await client.rpc('csr_create_intake_booking', {
@@ -125,6 +126,7 @@ export async function csrCreateIntakeBooking(input: {
     p_duration_minutes: input.durationMinutes ?? 60,
     p_marketing_source: input.marketingSource || 'Other',
     p_marketing_campaign: input.marketingCampaign || null,
+    p_client_tracking_tag: input.clientTrackingTag || null,
   })
   if (error) throw new Error(error.message)
   if (!data) throw new Error('Could not create booking')
@@ -169,6 +171,7 @@ export async function csrCreateBooking(input: {
   marketingCampaign?: string | null
   bookingNotes?: string | null
   treatmentName?: string | null
+  clientTrackingTag?: string | null
 }): Promise<string> {
   const client = requireClient()
   const { data, error } = await client.rpc('csr_create_booking', {
@@ -182,6 +185,7 @@ export async function csrCreateBooking(input: {
     p_marketing_campaign: input.marketingCampaign || null,
     p_booking_notes: input.bookingNotes || null,
     p_treatment_name: input.treatmentName || null,
+    p_client_tracking_tag: input.clientTrackingTag || null,
   })
   if (error) throw new Error(error.message)
   if (!data) throw new Error('Could not create booking')

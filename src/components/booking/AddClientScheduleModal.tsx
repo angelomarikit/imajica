@@ -4,6 +4,7 @@ import { createAppointment, toDateKey } from '@/services/appointmentService'
 import { appointmentMatchesClinicBranch, getClinicBranches } from '@/services/branchService'
 import { useAuth } from '@/contexts/AuthContext'
 import type { AppointmentStatus } from '@/types'
+import { CLIENT_TRACKING_TAGS } from '@/constants/clientTrackingTag'
 import { cn } from '@/utils/cn'
 import { useForcedBranchId } from '@/hooks/useEffectiveBranchId'
 
@@ -72,6 +73,7 @@ export function AddClientScheduleModal({
   const [campaignPromo, setCampaignPromo] = useState('')
   const [promoCode, setPromoCode] = useState('')
   const [clientStatus, setClientStatus] = useState('')
+  const [clientTrackingTag, setClientTrackingTag] = useState('')
   const [clinic, setClinic] = useState('')
   const [downPayment, setDownPayment] = useState('0')
   const [staffName, setStaffName] = useState('')
@@ -95,6 +97,7 @@ export function AddClientScheduleModal({
     setCampaignPromo('')
     setPromoCode('')
     setClientStatus('')
+    setClientTrackingTag('')
     setClinic('')
     setDownPayment('0')
     setStaffName('')
@@ -116,6 +119,10 @@ export function AddClientScheduleModal({
     }
     if (!clientStatus) {
       setError('Client status is required')
+      return
+    }
+    if (!clientTrackingTag) {
+      setError('Client tracking tag is required')
       return
     }
     if (!branchId) {
@@ -143,6 +150,7 @@ export function AddClientScheduleModal({
         notes: notes.trim() || undefined,
         status: showStatusToAppointment(showStatus),
         clientStatus,
+        clientTrackingTag,
         clinic: clinic.trim() || undefined,
         campaignPromo: campaignPromo.trim() || undefined,
         promoCode: promoCode.trim() || undefined,
@@ -274,6 +282,24 @@ export function AddClientScheduleModal({
                 />
               </label>
 
+              <label className="block">
+                <span className={fieldLabel}>
+                  Client tracking tag <span className="text-red-500">*</span>
+                </span>
+                <select
+                  className={cn(fieldControl, !clientTrackingTag && 'text-slate-ui')}
+                  value={clientTrackingTag}
+                  onChange={(e) => setClientTrackingTag(e.target.value)}
+                  required
+                >
+                  <option value="">Select tag</option>
+                  {CLIENT_TRACKING_TAGS.map((s) => (
+                    <option key={s} value={s}>
+                      {s === 'Old' ? 'Existing client (Old)' : s}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="block">
                 <span className={fieldLabel}>
                   Client Status <span className="text-red-500">*</span>
