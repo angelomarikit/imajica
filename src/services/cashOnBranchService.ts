@@ -1,5 +1,11 @@
 /**
- * Cash on Branch — Postgres register only (no localStorage money math).
+ * Cash on Branch — canonical clinic physical drawer (source of truth for UI).
+ *
+ * RPCs: branch_cash_on_branch_state / _ledger / _transactions.
+ * Table: branch_cash_register_days (rebuilt from payments, expenses, doctor fees, deductions).
+ *
+ * Legacy Cash on Hand (`branch_cash_on_hand_state`, `cash_till_days`) is not used by the app anymore.
+ * Legacy `cash_drawer_days.manual_deducted` is still read as remittance input (see migration 20261223000052).
  */
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 import { resolveCashOnHandBranchId } from '@/services/branchService'
@@ -37,6 +43,20 @@ export type CashOnBranchLedger = {
   fromDay: string
   toDay: string
   rows: CashOnBranchLedgerRow[]
+}
+
+export type CashOnBranchReconcile = {
+  ok: boolean
+  branchId: string
+  epochDate: string | null
+  toDay: string
+  ending: number
+  legacyManualDeductedSum: number
+  branchCashDeductionsSum: number
+  registerManualDeductionsSum: number
+  note?: string
+  error?: string
+  migrationMissing?: boolean
 }
 
 export type CashOnBranchTransaction = {
@@ -140,6 +160,61 @@ export async function fetchCashOnBranchLedger(input: {
   }
 }
 
+export async function fetchCashOnBranchReconcile(input: {
+  branchId: string
+  toDay: string
+}): Promise<CashOnBranchReconcile | null> {
+  if (!isSupabaseConfigured || !supabase || !input.branchId || !input.toDay) return null
+
+  const { data, error } = await supabase.rpc('branch_cash_on_branch_reconcile', {
+    p_branch_id: input.branchId,
+    p_to_day: input.toDay,
+  })
+  if (error) {
+    const migrationMissing = /could not find|does not exist|PGRST202/i.test(error.message || '')
+    return {
+      ok: false,
+      branchId: input.branchId,
+      epochDate: null,
+      toDay: input.toDay,
+      ending: 0,
+      legacyManualDeductedSum: 0,
+      branchCashDeductionsSum: 0,
+      registerManualDeductionsSum: 0,
+      migrationMissing,
+      error: migrationMissing
+        ? 'Apply migration 20261223000052 on Supabase so Deduct includes legacy remittances.'
+        : error.message,
+    }
+  }
+  if (!data || typeof data !== 'object') return null
+  const raw = data as Record<string, unknown>
+  if (raw.ok === false) {
+    return {
+      ok: false,
+      branchId: input.branchId,
+      epochDate: null,
+      toDay: input.toDay,
+      ending: 0,
+      legacyManualDeductedSum: 0,
+      branchCashDeductionsSum: 0,
+      registerManualDeductionsSum: 0,
+      error: String(raw.error ?? 'reconcile failed'),
+    }
+  }
+  return {
+    ok: true,
+    branchId: String(raw.branch_id ?? input.branchId),
+    epochDate: raw.epoch_date ? String(raw.epoch_date).slice(0, 10) : null,
+    toDay: String(raw.to_day ?? input.toDay).slice(0, 10),
+    ending: num(raw.ending),
+    legacyManualDeductedSum: num(raw.legacy_manual_deducted_sum),
+    branchCashDeductionsSum: num(raw.branch_cash_deductions_sum),
+    registerManualDeductionsSum: num(raw.register_manual_deductions_sum),
+    note: raw.note ? String(raw.note) : undefined,
+  }
+}
+
 export async function fetchCashOnBranchTransactions(input: {
   branchId: string
   businessDay: string
@@ -205,8 +280,9 @@ export async function insertBranchCashDeduction(input: {
   }
   const { data: userData } = await supabase.auth.getUser()
   const uid = userData.user?.id ?? null
+  const branchId = resolveCashOnHandBranchId(input.branchId) ?? input.branchId
   const { error } = await supabase.from('branch_cash_deductions').insert({
-    branch_id: input.branchId,
+    branch_id: branchId,
     business_date: input.businessDate.slice(0, 10),
     amount: input.amount,
     performed_by_staff_id: input.performedByStaffId,

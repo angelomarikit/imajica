@@ -583,7 +583,7 @@ export function ExpensesPage() {
             <span>
               Deduct cash
               <span className="mt-0.5 block text-xs font-normal text-slate-ui">
-                When checked, this amount reduces today&apos;s Cash on Hand ending balance.
+                When checked, this amount reduces today&apos;s Cash on Branch ending balance.
               </span>
             </span>
           </label>

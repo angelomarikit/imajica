@@ -1,5 +1,6 @@
 /**
- * Cash on Hand daily drawer — Supabase `cash_drawer_days` is source of truth.
+ * Legacy cash drawer rows (`cash_drawer_days`) — remittance / official close history.
+ * Cash on Branch reads `manual_deducted` from here; drawer UI math is not the app till anymore.
  * localStorage is only a one-time migrate + offline mirror.
  */
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
@@ -79,7 +80,7 @@ export function cashBusinessDayBounds(businessDay: string): { fromIso: string; t
 
 /**
  * Beginning cash from the last **Confirm Cash** on the prior business day (local cache).
- * Dashboard till math uses Supabase `branch_cash_on_hand_state` (auto-carry unclosed days).
+ * Dashboard preview uses `branch_cash_on_branch_state` (see cashOnBranchService).
  */
 export function readCashBeginning(scope: string, businessDay: string): number {
   return readConfirmedCash(scope, cashPriorBusinessDateKey(businessDay)) ?? 0

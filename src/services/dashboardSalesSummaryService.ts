@@ -110,6 +110,7 @@ export function invalidateCohSnapshotsForBranch(branchId: string) {
   }
 }
 
+/** Rebuilds Cash on Branch register after an expense change (not legacy till). */
 export async function refreshCashOnHandAfterExpense(input: {
   branchId: string
   expenseDate: string

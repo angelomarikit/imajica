@@ -12,12 +12,14 @@ import { manilaDateKey } from '@/services/attendanceService'
 import { resolveCashOnHandBranchId } from '@/services/branchService'
 import {
   fetchCashOnBranchLedger,
+  fetchCashOnBranchReconcile,
   fetchCashOnBranchState,
   fetchCashOnBranchTransactions,
   insertBranchCashDeduction,
   listBranchStaffForDeduction,
   type BranchStaffOption,
   type CashOnBranchLedger,
+  type CashOnBranchReconcile,
   type CashOnBranchState,
   type CashOnBranchTransaction,
 } from '@/services/cashOnBranchService'
@@ -43,6 +45,7 @@ export function CashOnBranchPage() {
   const [state, setState] = useState<CashOnBranchState | null>(null)
   const [transactions, setTransactions] = useState<CashOnBranchTransaction[]>([])
   const [ledger, setLedger] = useState<CashOnBranchLedger | null>(null)
+  const [reconcile, setReconcile] = useState<CashOnBranchReconcile | null>(null)
   const [ledgerOpen, setLedgerOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -63,10 +66,12 @@ export function CashOnBranchPage() {
     setLoading(true)
     setError(null)
     try {
-      const [st, tx] = await Promise.all([
+      const [st, tx, rec] = await Promise.all([
         fetchCashOnBranchState({ branchId: cashBranchId, businessDay }),
         fetchCashOnBranchTransactions({ branchId: cashBranchId, businessDay }),
+        fetchCashOnBranchReconcile({ branchId: cashBranchId, toDay: businessDay }),
       ])
+      setReconcile(rec)
       if (!st?.ok) {
         setState(st)
         setError(st?.error ?? 'Could not load Cash on Branch. Apply migration 20261215000142.')
@@ -208,11 +213,44 @@ export function CashOnBranchPage() {
         <SummaryCard label="In drawer now" value={state?.ending} loading={loading} accent="emerald" strong />
       </div>
 
-      <p className="text-xs text-slate-500">
-        Cash in includes split, installment, and full payments where the tender is{' '}
-        <strong>cash</strong>. Doctor fees apply to doctor-procedure sales even when the customer paid
-        card or QR. Not Payment Summary or clinic net sales.
-      </p>
+      <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 px-4 py-3 text-xs text-slate-600">
+        <p className="font-semibold text-slate-800">Staff formula (this page only)</p>
+        <p className="mt-1 font-mono text-[11px] leading-relaxed text-slate-700">
+          Ending = Beginning + Cash in − Doctor fees − Expenses − Deduct
+        </p>
+        <ul className="mt-2 list-inside list-disc space-y-0.5">
+          <li>
+            <strong>Cash in</strong> — POS payments tendered as cash (by payment date).
+          </li>
+          <li>
+            <strong>Expenses</strong> — branch expenses with &quot;deduct drawer&quot; (ledger Expenses column).
+          </li>
+          <li>
+            <strong>Deduct</strong> — bank / remittance (new Deduct cash button + legacy worksheet rows).
+          </li>
+          <li>
+            <strong>Doctor</strong> — doctor-procedure fee, only up to cash paid on that sale.
+          </li>
+        </ul>
+      </div>
+
+      {reconcile?.ok === false && reconcile.migrationMissing ? (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          {reconcile.error} Also apply <strong>20261223000053</strong>. Until then the Deduct column stays
+          empty even when remittance data exists in the database.
+        </div>
+      ) : null}
+
+      {reconcile?.ok &&
+      reconcile.legacyManualDeductedSum > 0 &&
+      reconcile.registerManualDeductionsSum < reconcile.legacyManualDeductedSum - 0.01 ? (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          Remittance data in the database totals{' '}
+          <strong>{formatPesoExact(reconcile.legacyManualDeductedSum)}</strong> since epoch, but the
+          register was not subtracting it. Re-run migration <strong>20261223000052</strong> and refresh —
+          the Deduct column should populate.
+        </div>
+      ) : null}
 
       <Card className="overflow-hidden">
         <div className="border-b border-slate-100 px-4 py-3">
