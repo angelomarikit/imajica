@@ -15,8 +15,11 @@ const CHANGE_EVENT = 'imajica:clients-changed'
 const PROFILE_ENRICH_FLAG = 'imajica_client_profiles_enriched_v1'
 /** Keep local cache lean — franchise tablets hit 5MB when avatars are data URLs. */
 const MAX_LOCAL_CLIENTS = 400
+/** Full registry for this session. localStorage stays capped; Customer List must not. */
+let memoryClients: Client[] | null = null
 
 function readExtra(): Client[] {
+  if (memoryClients) return memoryClients
   try {
     const raw = safeLocalGetItem(STORAGE_KEY)
     if (!raw) return []
@@ -39,6 +42,7 @@ function slimClientForLocal(client: Client): Client {
 
 function writeClientsLocal(clients: Client[]): void {
   const slim = clients.map(slimClientForLocal)
+  memoryClients = slim
   const capped =
     slim.length > MAX_LOCAL_CLIENTS
       ? [...slim]
@@ -244,7 +248,8 @@ export function normalizePhoneDigits(phone: string | null | undefined): string {
   return d
 }
 
-/** Prefer UUID rows over local cl-* / client-import-* when showing one person once. */
+/** Prefer UUID rows over local cl-* / client-import-* when showing one person once.
+ * Shared household phones stay visible — collapse only the same name on the same phone. */
 export function dedupeClientsForDisplay(clients: Client[]): Client[] {
   const score = (c: Client) => {
     if (isUuid(c.id)) return 3
@@ -255,9 +260,9 @@ export function dedupeClientsForDisplay(clients: Client[]): Client[] {
   const byKey = new Map<string, Client>()
   for (const c of clients) {
     const phone = normalizePhoneDigits(c.phone)
-    const key =
-      phone.length >= 10 ? `p:${phone}` : `n:${normalizeClientName(c.fullName || '')}`
-    if (!key || key === 'n:' || key === 'p:') continue
+    const name = normalizeClientName(c.fullName || '')
+    const key = phone.length >= 10 ? `p:${phone}|n:${name}` : `n:${name}`
+    if (!key || key === 'n:' || key === 'p:|n:') continue
     const prev = byKey.get(key)
     if (!prev || score(c) > score(prev)) byKey.set(key, c)
   }
@@ -664,19 +669,18 @@ export async function preloadClientsFromSupabase(options?: {
     if (dirty) changed += 1
   }
 
-  if (changed > 0 || all.length > existing.length) {
-    writeClientsLocal([...byId.values()])
-    applyKnownClientProfiles()
-    emitChange()
-  }
+  // Always keep the fetched clinic/org set in memory. The localStorage cap
+  // would otherwise hide older Bacoor customers behind the newest 400 rows.
+  writeClientsLocal([...byId.values()])
+  applyKnownClientProfiles()
+  emitChange()
   return changed || all.length
 }
 
 /**
  * Live patient lookup for booking Select Patient.
- * Local cache is capped (~400) while clinics like San Mateo have 1000+ clients —
- * booking list comes from sales (always has the name), but Select Patient used to
- * search localStorage only and miss customers such as Cynthia Fegalan.
+ * localStorage stays capped (~400); the in-memory registry holds the last
+ * Supabase preload so Customer List and search can see the full clinic set.
  */
 export async function searchClientsFromSupabase(input: {
   query: string

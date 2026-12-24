@@ -15,16 +15,17 @@ import {
   fetchCashOnBranchReconcile,
   fetchCashOnBranchState,
   fetchCashOnBranchTransactions,
+  fetchOrgClinicCashOnBranchSnapshot,
   insertBranchCashDeduction,
-  listBranchStaffForDeduction,
-  type BranchStaffOption,
   type CashOnBranchLedger,
   type CashOnBranchReconcile,
   type CashOnBranchState,
   type CashOnBranchTransaction,
+  type OrgClinicCashOnBranchSnapshot,
 } from '@/services/cashOnBranchService'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import { formatPesoExact } from '@/utils/currency'
+import { canAccessHqOps } from '@/utils/franchiseAccess'
 
 export function CashOnBranchPage() {
   const { user } = useAuth()
@@ -46,23 +47,43 @@ export function CashOnBranchPage() {
   const [transactions, setTransactions] = useState<CashOnBranchTransaction[]>([])
   const [ledger, setLedger] = useState<CashOnBranchLedger | null>(null)
   const [reconcile, setReconcile] = useState<CashOnBranchReconcile | null>(null)
+  const [orgSnapshot, setOrgSnapshot] = useState<OrgClinicCashOnBranchSnapshot | null>(null)
   const [ledgerOpen, setLedgerOpen] = useState(false)
+  const showOrgClinics = canAccessHqOps(user) && !cashBranchId
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [staff, setStaff] = useState<BranchStaffOption[]>([])
   const [deductOpen, setDeductOpen] = useState(false)
   const [deductAmount, setDeductAmount] = useState('')
-  const [deductStaffId, setDeductStaffId] = useState('')
   const [deductNote, setDeductNote] = useState('')
   const [deductSaving, setDeductSaving] = useState(false)
 
   const loadAll = useCallback(async () => {
-    if (!cashBranchId || !isSupabaseConfigured) {
+    if (!isSupabaseConfigured) {
       setLoading(false)
-      setError(isSupabaseConfigured ? 'Select a clinic branch.' : 'Supabase not configured')
+      setError('Supabase not configured')
       return
     }
+    if (!cashBranchId) {
+      setLoading(true)
+      setError(null)
+      setState(null)
+      setTransactions([])
+      setReconcile(null)
+      if (showOrgClinics) {
+        const snap = await fetchOrgClinicCashOnBranchSnapshot({ businessDay })
+        setOrgSnapshot(snap)
+        if (!snap?.ok) {
+          setError(snap?.error ?? 'Could not load all clinics. Apply migrations through 20261223000054.')
+        }
+      } else {
+        setOrgSnapshot(null)
+        setError('Select a clinic branch.')
+      }
+      setLoading(false)
+      return
+    }
+    setOrgSnapshot(null)
     setLoading(true)
     setError(null)
     try {
@@ -88,20 +109,11 @@ export function CashOnBranchPage() {
     } finally {
       setLoading(false)
     }
-  }, [cashBranchId, businessDay, ledgerOpen])
+  }, [cashBranchId, businessDay, ledgerOpen, showOrgClinics])
 
   useEffect(() => {
     void loadAll()
   }, [loadAll])
-
-  useEffect(() => {
-    if (!scopeBranchId) {
-      setStaff([])
-      return
-    }
-    if (cashBranchId) void listBranchStaffForDeduction(cashBranchId).then(setStaff)
-    else setStaff([])
-  }, [cashBranchId])
 
   async function toggleLedger() {
     if (!cashBranchId) return
@@ -114,8 +126,8 @@ export function CashOnBranchPage() {
   }
 
   async function handleDeduct() {
-    if (!cashBranchId || !deductStaffId) {
-      toast.error('Select the staff member who removed the cash.')
+    if (!cashBranchId) {
+      toast.error('Select a clinic branch.')
       return
     }
     const amount = Number(deductAmount.replace(/,/g, ''))
@@ -129,7 +141,6 @@ export function CashOnBranchPage() {
         branchId: cashBranchId,
         businessDate: businessDay,
         amount,
-        performedByStaffId: deductStaffId,
         note: deductNote,
       })
       toast.success('Cash deduction recorded.')
@@ -186,10 +197,12 @@ export function CashOnBranchPage() {
           <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
           Refresh
         </Button>
-        <Button type="button" variant="gold" className="rounded-xl" onClick={() => setDeductOpen(true)}>
-          <Minus className="mr-1.5 h-3.5 w-3.5" />
-          Deduct cash
-        </Button>
+        {cashBranchId ? (
+          <Button type="button" variant="gold" className="rounded-xl" onClick={() => setDeductOpen(true)}>
+            <Minus className="mr-1.5 h-3.5 w-3.5" />
+            Deduct cash
+          </Button>
+        ) : null}
         <Link
           to="/admin/operations/expenses"
           className="text-xs font-semibold text-emerald-800 underline-offset-2 hover:underline"
@@ -204,6 +217,67 @@ export function CashOnBranchPage() {
         </div>
       ) : null}
 
+      {showOrgClinics && orgSnapshot?.ok ? (
+        <Card className="overflow-hidden">
+          <div className="border-b border-slate-100 px-4 py-3">
+            <h2 className="text-sm font-semibold text-slate-900">All clinics — Cash on Branch</h2>
+            <p className="text-xs text-slate-500">
+              Same formula as Lipa for {orgSnapshot.businessDay}. Requires migration{' '}
+              <strong>20261223000052</strong> (deducts) on the database.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[48rem] text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
+                  <th className="px-3 py-2.5">Clinic</th>
+                  <th className="px-3 py-2.5 text-right">Cash in (day)</th>
+                  <th className="px-3 py-2.5 text-right">Doctor</th>
+                  <th className="px-3 py-2.5 text-right">Expenses</th>
+                  <th className="px-3 py-2.5 text-right">Deduct</th>
+                  <th className="px-3 py-2.5 text-right">In drawer</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
+                      Loading…
+                    </td>
+                  </tr>
+                ) : (
+                  orgSnapshot.rows.map((row) => (
+                    <tr key={row.branchId} className="border-t border-slate-100">
+                      <td className="px-3 py-2.5">
+                        <span className="font-medium text-slate-900">{row.branchName}</span>
+                        <span className="ml-1.5 text-slate-400">{row.branchCode}</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-emerald-800">
+                        {row.cashIn > 0 ? formatPesoExact(row.cashIn) : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-rose-700">
+                        {row.doctorFeesOut > 0 ? `−${formatPesoExact(row.doctorFeesOut)}` : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-rose-700">
+                        {row.expenseCashOut > 0 ? `−${formatPesoExact(row.expenseCashOut)}` : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-rose-700">
+                        {row.manualDeductions > 0 ? `−${formatPesoExact(row.manualDeductions)}` : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-metric font-semibold text-emerald-900">
+                        {formatPesoExact(row.ending)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
+
+      {cashBranchId ? (
+      <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <SummaryCard label="Carried over" value={state?.beginning} loading={loading} />
         <SummaryCard label="Cash in (POS cash payments)" value={state?.cashIn} loading={loading} accent="emerald" />
@@ -353,6 +427,8 @@ export function CashOnBranchPage() {
           </div>
         </Card>
       ) : null}
+      </>
+      ) : null}
 
       {deductOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
@@ -369,21 +445,6 @@ export function CashOnBranchPage() {
                   value={deductAmount}
                   onChange={(e) => setDeductAmount(e.target.value)}
                 />
-              </label>
-              <label className="block text-xs font-medium text-slate-600">
-                Branch employee who removed cash
-                <select
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                  value={deductStaffId}
-                  onChange={(e) => setDeductStaffId(e.target.value)}
-                >
-                  <option value="">Select staff…</option>
-                  {staff.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.fullName}
-                    </option>
-                  ))}
-                </select>
               </label>
               <label className="block text-xs font-medium text-slate-600">
                 Note (optional)

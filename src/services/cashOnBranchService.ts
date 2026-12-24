@@ -45,6 +45,29 @@ export type CashOnBranchLedger = {
   rows: CashOnBranchLedgerRow[]
 }
 
+export type OrgClinicCashOnBranchRow = {
+  branchId: string
+  branchName: string
+  branchCode: string
+  branchType: string
+  epochDate: string | null
+  businessDay: string
+  beginning: number
+  cashIn: number
+  doctorFeesOut: number
+  expenseCashOut: number
+  manualDeductions: number
+  ending: number
+}
+
+export type OrgClinicCashOnBranchSnapshot = {
+  ok: boolean
+  businessDay: string
+  formula: string
+  rows: OrgClinicCashOnBranchRow[]
+  error?: string
+}
+
 export type CashOnBranchReconcile = {
   ok: boolean
   branchId: string
@@ -160,6 +183,58 @@ export async function fetchCashOnBranchLedger(input: {
   }
 }
 
+export async function fetchOrgClinicCashOnBranchSnapshot(input: {
+  businessDay: string
+}): Promise<OrgClinicCashOnBranchSnapshot | null> {
+  if (!isSupabaseConfigured || !supabase || !input.businessDay) return null
+
+  const { data, error } = await supabase.rpc('org_clinic_cash_on_branch_snapshot', {
+    p_day: input.businessDay,
+  })
+  if (error || !data || typeof data !== 'object') {
+    return {
+      ok: false,
+      businessDay: input.businessDay,
+      formula: '',
+      rows: [],
+      error: error?.message ?? 'Could not load clinic snapshot. Apply migration 20261223000054.',
+    }
+  }
+  const raw = data as Record<string, unknown>
+  if (raw.ok === false) {
+    return {
+      ok: false,
+      businessDay: input.businessDay,
+      formula: '',
+      rows: [],
+      error: String(raw.error ?? 'not allowed'),
+    }
+  }
+  const rowsRaw = Array.isArray(raw.rows) ? raw.rows : []
+  return {
+    ok: true,
+    businessDay: String(raw.business_day ?? input.businessDay).slice(0, 10),
+    formula: String(raw.formula ?? ''),
+    rows: rowsRaw.map((r) => {
+      const o = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
+      return {
+        branchId: String(o.branch_id ?? ''),
+        branchName: String(o.branch_name ?? ''),
+        branchCode: String(o.branch_code ?? ''),
+        branchType: String(o.branch_type ?? ''),
+        epochDate: o.epoch_date ? String(o.epoch_date).slice(0, 10) : null,
+        businessDay: String(o.business_day ?? input.businessDay).slice(0, 10),
+        beginning: num(o.beginning),
+        cashIn: num(o.cash_in),
+        doctorFeesOut: num(o.doctor_fees_out),
+        expenseCashOut: num(o.expense_cash_out),
+        manualDeductions: num(o.manual_deductions),
+        ending: num(o.ending),
+      }
+    }),
+  }
+}
+
 export async function fetchCashOnBranchReconcile(input: {
   branchId: string
   toDay: string
@@ -245,34 +320,11 @@ export async function fetchCashOnBranchTransactions(input: {
   })
 }
 
-export type BranchStaffOption = { id: string; fullName: string }
-
-export async function listBranchStaffForDeduction(branchId: string): Promise<BranchStaffOption[]> {
-  if (!isSupabaseConfigured || !supabase || !branchId) return []
-  const { data, error } = await supabase
-    .from('staff')
-    .select('id, full_name, branch_id, status')
-    .eq('status', 'active')
-    .order('full_name')
-  if (error || !data) return []
-  const canon = resolveCashOnHandBranchId(branchId) ?? branchId
-  return data
-    .filter((row) => {
-      const bid = row.branch_id ? String(row.branch_id) : ''
-      const rowCanon = resolveCashOnHandBranchId(bid) ?? bid
-      return rowCanon === canon
-    })
-    .map((row) => ({
-      id: String(row.id),
-      fullName: String(row.full_name ?? 'Staff'),
-    }))
-}
-
 export async function insertBranchCashDeduction(input: {
   branchId: string
   businessDate: string
   amount: number
-  performedByStaffId: string
+  performedByStaffId?: string | null
   note?: string
 }): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
@@ -285,7 +337,7 @@ export async function insertBranchCashDeduction(input: {
     branch_id: branchId,
     business_date: input.businessDate.slice(0, 10),
     amount: input.amount,
-    performed_by_staff_id: input.performedByStaffId,
+    performed_by_staff_id: input.performedByStaffId || null,
     note: input.note?.trim() || null,
     created_by: uid,
   })
