@@ -1534,12 +1534,21 @@ export type DoctorFeeRow = {
   staffName?: string
 }
 
-function shortBookingId(sale: Sale): string {
-  const ref = sale.bookingRef || sale.invoiceNumber || sale.id
+function shortBookingIdFromRef(ref: string): string {
+  // Old-platform imports keep the original booking number: "FR02-578", "FR02-578-I1080".
+  const legacy = ref.match(/^[A-Z]{2}\d{2}-(\d+)(?:-I\d+)?$/)
+  if (legacy) return legacy[1]!
   const digits = ref.replace(/\D/g, '')
   if (digits.length >= 4) return digits.slice(-4)
   return ref.slice(-6).toUpperCase()
 }
+
+function shortBookingId(sale: Sale): string {
+  return shortBookingIdFromRef(sale.bookingRef || sale.invoiceNumber || sale.id)
+}
+
+const isInstallmentPaymentLine = (sale: Pick<Sale, 'paymentType'>) =>
+  (sale.paymentType || '').toLowerCase() === 'installment payment'
 
 function paymentTypeShort(raw?: string): string {
   const p = (raw || 'Full Payment').toLowerCase()
@@ -1627,7 +1636,10 @@ export function getBookingRows(opts?: {
   for (const [bookingKey, lines] of groups) {
     const remoteOnly = lines.filter((l) => isRemoteLineId(l.id))
     const deduped = remoteOnly.length > 0 ? remoteOnly : lines
-    const sorted = [...deduped].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const allSorted = [...deduped].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    // Later balance payments stay on the booking but are not part of its booking-day payment.
+    const bookingLines = allSorted.filter((l) => !isInstallmentPaymentLine(l))
+    const sorted = bookingLines.length ? bookingLines : allSorted
     const head = sorted[0]!
     const invoiceRef =
       head.invoiceNumber || head.bookingRef || bookingKey
@@ -1667,15 +1679,111 @@ export function getBookingRows(opts?: {
       doctorName: head.doctorName,
       doctorFeeAmount: doctorFee,
       paymentType: paymentTypeShort(head.paymentType),
-      paymentMethod: resolveBookingPaymentDisplay(lines),
+      paymentMethod: resolveBookingPaymentDisplay(sorted),
       branchId: head.branchId,
       branchName: head.branchName,
-      saleIds: sorted.map((l) => l.id),
-      isLive: sorted.some(isLiveSale),
+      saleIds: allSorted.map((l) => l.id),
+      isLive: allSorted.some(isLiveSale),
     })
   }
 
   return rows.sort((a, b) => b.dateIso.localeCompare(a.dateIso))
+}
+
+type RemoteBookingListRow = {
+  booking_key: string
+  invoice_ref: string
+  client_id: string | null
+  client_name: string
+  branch_id: string
+  branch_name: string | null
+  staff_name: string | null
+  booked_at: string
+  status: string
+  gross: number
+  clinic_net: number
+  payment_type: string | null
+  is_doctors_procedure: boolean
+  doctor_name: string | null
+  sale_ids: string[]
+  services: string | null
+  products: string | null
+  payment_methods: string[] | null
+}
+
+/**
+ * Server-paginated Booking List (one row per booking, full history).
+ * Returns null when the `branch_booking_list` RPC is not deployed yet.
+ */
+export async function fetchBookingListPage(options: {
+  branchId?: string
+  search?: string
+  limit: number
+  offset: number
+}): Promise<{ total: number; rows: TodayBookingRow[] } | null> {
+  if (!isSupabaseConfigured || !supabase) return null
+  const { data, error } = await supabase.rpc('branch_booking_list', {
+    p_branch_id: options.branchId || null,
+    p_search: options.search?.trim() || null,
+    p_limit: options.limit,
+    p_offset: options.offset,
+  })
+  if (error) {
+    console.warn('[sales] booking list RPC unavailable', error.message)
+    return null
+  }
+  const result = data as { ok: boolean; error?: string; total: number; rows: RemoteBookingListRow[] }
+  if (!result?.ok) throw new Error(result?.error || 'Could not load bookings')
+
+  const rows = result.rows.map((r): TodayBookingRow => {
+    const gross = Number(r.gross) || 0
+    const clinicNet = Number(r.clinic_net) || 0
+    const methods = (r.payment_methods ?? [])
+      .map((m) => normalizePaymentMethod(m))
+      .filter((m): m is PaymentMethod => Boolean(m) && m !== 'other')
+    return {
+      bookingKey: r.booking_key,
+      bookingId: shortBookingIdFromRef(r.booking_key),
+      invoiceRef: r.invoice_ref,
+      patientName: r.client_name,
+      clientId: r.client_id || '',
+      services: r.services || 'N/A',
+      products: r.products || 'N/A',
+      staffName: r.staff_name || '—',
+      dateIso: r.booked_at,
+      status: r.status,
+      payment: clinicNet,
+      grossPayment: gross,
+      isDoctorsProcedure: r.is_doctors_procedure,
+      doctorName: r.doctor_name || undefined,
+      doctorFeeAmount: r.is_doctors_procedure ? Math.max(gross - clinicNet, 0) : 0,
+      paymentType: paymentTypeShort(r.payment_type || undefined),
+      paymentMethod: methods.length ? [...new Set(methods)].map(paymentMethodLabel).join(' + ') : '—',
+      branchId: r.branch_id,
+      branchName: r.branch_name || '',
+      saleIds: r.sale_ids,
+      isLive: true,
+    }
+  })
+  return { total: Number(result.total) || 0, rows }
+}
+
+/** Load a booking's sale lines into the cache (Booking Summary for server-paged rows). */
+export async function ensureBookingSalesLoaded(saleIds: string[]): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return
+  const ids = [...new Set(saleIds.map(saleHeaderId).filter(isUuid))]
+  const known = new Set(remoteLiveSales.map((s) => saleHeaderId(s.id)))
+  const missing = ids.filter((id) => !known.has(id))
+  if (!missing.length) return
+  const { data, error } = await supabase
+    .from('sales')
+    .select(REMOTE_SALES_HEADER_SELECT)
+    .in('id', missing)
+  if (error) {
+    console.warn('[sales] booking lines fetch failed', error.message)
+    return
+  }
+  mergeRemoteSaleLines(await hydrateSaleHeaders((data ?? []) as unknown as SaleHeaderRow[]))
 }
 
 /** Sales flagged as doctor's procedure — payouts owed to outsourced doctors. */

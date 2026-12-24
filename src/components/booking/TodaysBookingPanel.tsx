@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import {
   deleteExtraSalesByBooking,
+  ensureBookingSalesLoaded,
+  fetchBookingListPage,
   getBookingRows,
   preloadSalesData,
   subscribeSalesData,
@@ -40,8 +42,48 @@ export function TodaysBookingPanel({
   const [pageSize, setPageSize] = useState(10)
   const [page, setPage] = useState(1)
   const [viewRow, setViewRow] = useState<TodayBookingRow | null>(null)
+  /** Booking List: server page + total. null = RPC not deployed → local cache fallback. */
+  const [serverPage, setServerPage] = useState<{ total: number; rows: TodayBookingRow[] } | null>(null)
+  const [serverMode, setServerMode] = useState(mode === 'all')
+  const [loadingPage, setLoadingPage] = useState(false)
+  const [salesTick, setSalesTick] = useState(0)
 
   useEffect(() => {
+    setServerMode(mode === 'all')
+    setServerPage(null)
+    setPage(1)
+  }, [mode, branchId])
+
+  useEffect(() => subscribeSalesData(() => setSalesTick((n) => n + 1)), [])
+
+  useEffect(() => {
+    if (!serverMode) return
+    let cancelled = false
+    setLoadingPage(true)
+    void fetchBookingListPage({
+      branchId,
+      search: query,
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
+    })
+      .then((result) => {
+        if (cancelled) return
+        if (result) setServerPage(result)
+        else setServerMode(false)
+      })
+      .catch((err) => {
+        if (!cancelled) toast.error(err instanceof Error ? err.message : 'Could not load bookings')
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPage(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [serverMode, branchId, query, pageSize, page, salesTick])
+
+  useEffect(() => {
+    if (serverMode) return
     const refresh = () => {
       setRows(
         getBookingRows({
@@ -53,9 +95,17 @@ export function TodaysBookingPanel({
     void preloadSalesData({ branchId, force: false, lookbackDays: 21 }).then(refresh)
     refresh()
     return subscribeSalesData(refresh)
-  }, [branchId, mode])
+  }, [branchId, mode, serverMode])
+
+  function openRow(row: TodayBookingRow) {
+    if (serverMode) {
+      void ensureBookingSalesLoaded(row.saleIds).then(() => setViewRow({ ...row }))
+    }
+    setViewRow(row)
+  }
 
   const filtered = useMemo(() => {
+    if (serverMode) return []
     const q = query.trim().toLowerCase()
     if (!q) return rows
     return rows.filter((r) => {
@@ -73,11 +123,14 @@ export function TodaysBookingPanel({
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [rows, query])
+  }, [rows, query, serverMode])
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const totalRows = serverMode ? (serverPage?.total ?? 0) : filtered.length
+  const pageCount = Math.max(1, Math.ceil(totalRows / pageSize))
   const safePage = Math.min(page, pageCount)
-  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const pageRows = serverMode
+    ? (serverPage?.rows ?? [])
+    : filtered.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   async function handleDelete(row: TodayBookingRow) {
     if (!row.isLive) {
@@ -86,6 +139,7 @@ export function TodaysBookingPanel({
     }
     if (!window.confirm(`Delete booking ${row.bookingId} for ${row.patientName}?`)) return
     try {
+      if (serverMode) await ensureBookingSalesLoaded(row.saleIds)
       await deleteExtraSalesByBooking(row.bookingKey)
       toast.success('Booking removed')
       if (viewRow?.bookingKey === row.bookingKey) setViewRow(null)
@@ -184,7 +238,9 @@ export function TodaysBookingPanel({
                 <td colSpan={11} className="px-3 py-12 text-center text-slate-ui">
                   {mode === 'today'
                     ? 'No bookings for today yet. Complete a checkout to see it here.'
-                    : 'No bookings found.'}
+                    : loadingPage
+                      ? 'Loading bookings…'
+                      : 'No bookings found.'}
                 </td>
               </tr>
             ) : (
@@ -217,7 +273,7 @@ export function TodaysBookingPanel({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => setViewRow(row)}
+                        onClick={() => openRow(row)}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-sky-600 hover:bg-sky-50"
                         title="View booking"
                       >
@@ -242,8 +298,8 @@ export function TodaysBookingPanel({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-ui">
         <p>
-          Showing {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1} to{' '}
-          {Math.min(safePage * pageSize, filtered.length)} of {filtered.length} entries
+          Showing {totalRows === 0 ? 0 : (safePage - 1) * pageSize + 1} to{' '}
+          {Math.min(safePage * pageSize, totalRows)} of {totalRows.toLocaleString()} entries
         </p>
         <div className="flex items-center gap-1">
           <button
